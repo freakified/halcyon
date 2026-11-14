@@ -4,16 +4,16 @@
 // various metrics
 #if defined(PBL_PLATFORM_GABBRO)
 #define RING_THICKNESS 20
-#define SUN_DIAMETER 8
-#define SUN_INSET 11
+#define SUN_DIAMETER 9
+#define SUN_INSET 10
 #elif defined(PBL_PLATFORM_EMERY)
 #define RING_THICKNESS 20
-#define SUN_DIAMETER 8
+#define SUN_DIAMETER 9
 #define SUN_INSET 10
 #elif defined(PBL_PLATFORM_CHALK)
 #define RING_THICKNESS 16
-#define SUN_DIAMETER 6
-#define SUN_INSET 10
+#define SUN_DIAMETER 7
+#define SUN_INSET 8
 #else
 #define RING_THICKNESS 16
 #define SUN_DIAMETER 7
