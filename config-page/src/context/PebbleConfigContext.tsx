@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Settings, WatchInfo, Capabilities } from './types';
 import { evaluateCapabilities } from '../utils/capabilities';
 import { getDefaultSettings } from '../utils/defaultSettings';
@@ -6,6 +6,14 @@ import { migrateLegacyCities } from '../data/legacyCities';
 import { matchThemeId, THEME_SELECTION_KEYS } from '../utils/themeUtils';
 import { THEME_KINDS } from '../utils/themeKinds';
 import { loadSavedThemes } from '../hooks/useSavedThemes';
+import {
+  isPebbleBridgeAvailable,
+  PkjsAckResponse,
+  PkjsStateResponse,
+  sendToPkjs
+} from '../utils/pebbleBridge';
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
 interface ConfigContextType {
   settings: Settings;
@@ -13,12 +21,16 @@ interface ConfigContextType {
   updateSettings: (partial: Record<string, unknown>) => void;
   resetToDefaults: () => void;
   save: () => void;
+  isLiveSync: boolean;
+  syncStatus: SyncStatus;
 }
 
 interface WatchInfoContextType {
   watchInfo: WatchInfo | null;
   capabilities: Capabilities;
 }
+
+const LIVE_SYNC_DEBOUNCE_MS = 200;
 
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 const WatchInfoContext = createContext<WatchInfoContextType | undefined>(undefined);
@@ -54,56 +66,154 @@ const parseWatchInfo = (): WatchInfo | null => {
   return null;
 };
 
+// The theme selections aren't saved to the watch, so pick whichever
+// theme of each kind the settings belong to
+const applyThemeSelections = (s: Settings, capabilities: Capabilities): Settings => {
+  const selections: Partial<Settings> = {};
+  THEME_KINDS.forEach((kind) => {
+    selections[kind.selectionKey] = matchThemeId(kind, s, capabilities, loadSavedThemes(kind));
+  });
+  return { ...s, ...selections };
+};
+
+const stripThemeSelections = (s: Settings): Record<string, unknown> => {
+  const watchSettings: Record<string, unknown> = { ...s };
+  THEME_SELECTION_KEYS.forEach((key) => delete watchSettings[key]);
+  return watchSettings;
+};
+
 export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const watchInfo = useMemo(() => parseWatchInfo(), []);
+  const isLiveSync = useMemo(() => isPebbleBridgeAvailable(), []);
+  const [watchInfo, setWatchInfo] = useState<WatchInfo | null>(() => parseWatchInfo());
   const capabilities = useMemo(() => evaluateCapabilities(watchInfo), [watchInfo]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
 
-  // the theme selections aren't saved to the watch, so pick whichever
-  // theme of each kind the settings belong to
-  const withThemeSelections = (s: Settings): Settings => {
-    const selections: Partial<Settings> = {};
-    THEME_KINDS.forEach((kind) => {
-      selections[kind.selectionKey] = matchThemeId(kind, s, capabilities, loadSavedThemes(kind));
-    });
-    return { ...s, ...selections };
-  };
-
-  const [settings, setSettings] = React.useState<Settings>(() => {
+  const [settings, setSettings] = useState<Settings>(() => {
+    const initialCapabilities = evaluateCapabilities(parseWatchInfo());
     let loaded: Settings;
     try {
       const params = new URLSearchParams(window.location.search);
       const urlSettings = JSON.parse(params.get('settings') || '{}');
-      loaded = { ...getDefaultSettings(capabilities), ...migrateLegacyCities(urlSettings) };
+      loaded = { ...getDefaultSettings(initialCapabilities), ...migrateLegacyCities(urlSettings) };
     } catch {
-      loaded = getDefaultSettings(capabilities);
+      loaded = getDefaultSettings(initialCapabilities);
     }
-    return withThemeSelections(loaded);
+    return applyThemeSelections(loaded, initialCapabilities);
   });
 
+  const syncTimerRef = useRef<number | null>(null);
+  const pendingSettingsRef = useRef<Settings | null>(null);
+  const latestSyncIdRef = useRef(0);
+
+  const pushSettingsNow = useCallback(async (nextSettings: Settings) => {
+    if (!isLiveSync) return;
+    const syncId = ++latestSyncIdRef.current;
+    setSyncStatus('syncing');
+    try {
+      const res = await sendToPkjs<PkjsAckResponse>({
+        type: 'updateSettings',
+        settings: stripThemeSelections(nextSettings)
+      });
+      if (latestSyncIdRef.current === syncId) {
+        setSyncStatus(res?.error ? 'error' : 'synced');
+      }
+    } catch (err) {
+      console.warn('Failed to push settings to PKJS:', err);
+      if (latestSyncIdRef.current === syncId) {
+        setSyncStatus('error');
+      }
+    }
+  }, [isLiveSync]);
+
+  const scheduleLiveSync = useCallback((nextSettings: Settings) => {
+    if (!isLiveSync) return;
+    pendingSettingsRef.current = nextSettings;
+    setSyncStatus('syncing');
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      const toSend = pendingSettingsRef.current;
+      pendingSettingsRef.current = null;
+      if (toSend) {
+        void pushSettingsNow(toSend);
+      }
+    }, LIVE_SYNC_DEBOUNCE_MS);
+  }, [isLiveSync, pushSettingsNow]);
+
+  // Hydrate initial watchInfo and persisted settings from PKJS when running in the Pebble 2.0 WebView
+  useEffect(() => {
+    if (!isLiveSync) return;
+    let cancelled = false;
+
+    sendToPkjs<PkjsStateResponse>({ type: 'getState' })
+      .then((state) => {
+        if (cancelled || !state || state.error) return;
+        const resolvedWatchInfo = state.watchInfo ?? null;
+        const resolvedCapabilities = evaluateCapabilities(resolvedWatchInfo);
+        const persisted = state.settings && typeof state.settings === 'object' ? state.settings : {};
+        const merged: Settings = {
+          ...getDefaultSettings(resolvedCapabilities),
+          ...migrateLegacyCities(persisted)
+        };
+        setWatchInfo(resolvedWatchInfo);
+        setSettings(applyThemeSelections(merged, resolvedCapabilities));
+        setSyncStatus('synced');
+      })
+      .catch((err) => {
+        console.warn('Failed to load initial state from PKJS:', err);
+      });
+
+    return () => {
+      cancelled = true;
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, [isLiveSync]);
+
   const updateSetting = (key: string, value: unknown) => {
-    setSettings((prev) => ({ ...prev, [key]: value }));
+    setSettings((prev) => {
+      const next = { ...prev, [key]: value };
+      scheduleLiveSync(next);
+      return next;
+    });
   };
 
   const updateSettings = (partial: Record<string, unknown>) => {
-    setSettings((prev) => ({ ...prev, ...partial }));
+    setSettings((prev) => {
+      const next = { ...prev, ...partial };
+      scheduleLiveSync(next);
+      return next;
+    });
   };
 
   const resetToDefaults = () => {
-    setSettings(withThemeSelections(getDefaultSettings(capabilities)));
+    const next = applyThemeSelections(getDefaultSettings(capabilities), capabilities);
+    setSettings(next);
+    scheduleLiveSync(next);
   };
 
   const save = () => {
+    if (isLiveSync) {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      pendingSettingsRef.current = null;
+      void pushSettingsNow(settings);
+      return;
+    }
+
     const params = new URLSearchParams(window.location.search);
     const returnTo = params.get('return_to') || 'pebblejs://close#';
-    // Strip the theme selections, which are page state rather than watch settings
-    const watchSettings: Record<string, unknown> = { ...settings };
-    THEME_SELECTION_KEYS.forEach((key) => delete watchSettings[key]);
-    window.location.href = returnTo + encodeURIComponent(JSON.stringify(watchSettings));
+    window.location.href = returnTo + encodeURIComponent(JSON.stringify(stripThemeSelections(settings)));
   };
 
   return (
     <WatchInfoContext.Provider value={{ watchInfo, capabilities }}>
-      <ConfigContext.Provider value={{ settings, updateSetting, updateSettings, resetToDefaults, save }}>
+      <ConfigContext.Provider value={{ settings, updateSetting, updateSettings, resetToDefaults, save, isLiveSync, syncStatus }}>
         {children}
       </ConfigContext.Provider>
     </WatchInfoContext.Provider>

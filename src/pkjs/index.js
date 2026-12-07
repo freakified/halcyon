@@ -1,7 +1,3 @@
-var USE_LOCAL_CONFIG = false;
-var configDataUri = 'https://halcyon.freakified.net/';
-var configLocalUri = 'http://192.168.11.9:3000/index.html';
-
 var SunCalc = require('./suncalc');
 var Weather = require('./weather');
 var Languages = require('./languages');
@@ -467,54 +463,39 @@ Pebble.addEventListener('appmessage', function (e) {
 
 // ---- Configuration ----
 
-Pebble.addEventListener('showConfiguration', function () {
-  var url = USE_LOCAL_CONFIG ? configLocalUri : configDataUri;
-
-  var watchInfo = Pebble.getActiveWatchInfo();
-  url += (url.indexOf('?') === -1 ? '?' : '&') + 'watchInfo=' + encodeURIComponent(JSON.stringify({
-    platform: watchInfo.platform,
-    model: watchInfo.model,
-    language: watchInfo.language,
-    firmware: {
-      major: watchInfo.firmware.major,
-      minor: watchInfo.firmware.minor
-    }
-  }));
-
-  var persistedSettings = localStorage.getItem('halcyonSettings');
-  if (persistedSettings) {
-    try {
-      var settings = JSON.parse(persistedSettings);
-      url += '&settings=' + encodeURIComponent(JSON.stringify(settings));
-    } catch (e) {
-      console.log('Error loading persisted settings:', e);
-    }
-  }
-
-  console.log('Opening Config URL: ' + url);
-  Pebble.openURL(url);
-});
-
-Pebble.addEventListener('webviewclosed', function (e) {
-  console.log('Configuration window closed');
-
-  if (!e.response || e.response === 'CANCELLED' || e.response === 'null' || e.response === '{}') {
-    console.log('No configuration data returned');
-    return;
-  }
-
-  var configData;
+function getSafeWatchInfo() {
+  if (!Pebble.getActiveWatchInfo) return null;
   try {
-    configData = JSON.parse(decodeURIComponent(e.response));
-  } catch (err) {
-    console.log('Error parsing configuration response: ' + err);
-    try {
-      configData = JSON.parse(e.response);
-    } catch (err2) {
-      console.log('Failed to parse config data even without decoding');
-      return;
-    }
+    var watchInfo = Pebble.getActiveWatchInfo();
+    if (!watchInfo) return null;
+    return {
+      platform: watchInfo.platform,
+      model: watchInfo.model,
+      language: watchInfo.language,
+      firmware: watchInfo.firmware ? {
+        major: watchInfo.firmware.major,
+        minor: watchInfo.firmware.minor
+      } : { major: 0, minor: 0 }
+    };
+  } catch (e) {
+    console.log('Error reading active watch info:', e);
+    return null;
   }
+}
+
+function getPersistedSettings() {
+  var persisted = localStorage.getItem('halcyonSettings');
+  if (!persisted) return {};
+  try {
+    return JSON.parse(persisted) || {};
+  } catch (e) {
+    console.log('Error loading persisted settings:', e);
+    return {};
+  }
+}
+
+function applyConfigSettings(configData) {
+  if (!configData || typeof configData !== 'object') return;
 
   if (configData.return_to) {
     delete configData.return_to;
@@ -597,4 +578,49 @@ Pebble.addEventListener('webviewclosed', function (e) {
     resetBackoff();
     getLocation();
   }
+}
+
+Pebble.addEventListener('configmessage', function (e) {
+  var msg = e && e.data ? e.data : {};
+  console.log('Received configmessage: ' + JSON.stringify(msg.type));
+
+  if (msg.type === 'getState') {
+    e.respond({
+      watchInfo: getSafeWatchInfo(),
+      settings: getPersistedSettings()
+    });
+    return;
+  }
+
+  if (msg.type === 'updateSettings') {
+    applyConfigSettings(msg.settings || {});
+    e.respond({ ok: true });
+    return;
+  }
+
+  e.respond({ error: 'Unknown configmessage type: ' + msg.type });
+});
+
+Pebble.addEventListener('webviewclosed', function (e) {
+  console.log('Configuration window closed');
+
+  if (!e.response || e.response === 'CANCELLED' || e.response === 'null' || e.response === '{}') {
+    console.log('No configuration data returned');
+    return;
+  }
+
+  var configData;
+  try {
+    configData = JSON.parse(decodeURIComponent(e.response));
+  } catch (err) {
+    console.log('Error parsing configuration response: ' + err);
+    try {
+      configData = JSON.parse(e.response);
+    } catch (err2) {
+      console.log('Failed to parse config data even without decoding');
+      return;
+    }
+  }
+
+  applyConfigSettings(configData);
 });

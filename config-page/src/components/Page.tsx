@@ -3,12 +3,17 @@ import { useConfig } from '../context/PebbleConfigContext';
 import { ConfirmModal } from './ConfirmModal';
 
 export const Page: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
-  const { resetToDefaults, save } = useConfig();
+  const { resetToDefaults, save, isLiveSync, syncStatus } = useConfig();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
   const handleReset = () => {
     setIsConfirmOpen(true);
   };
+
+  const syncLabel =
+    syncStatus === 'syncing' ? 'Syncing…' :
+    syncStatus === 'error' ? 'Retry sync' :
+    'Live';
 
   return (
     <div className="halite-page">
@@ -16,7 +21,19 @@ export const Page: React.FC<{ title: string; children: React.ReactNode }> = ({ t
         <h1>{title}</h1>
         <div className="halite-header-actions">
           <button className="halite-reset-button" onClick={handleReset}>RESET</button>
-          <button className="halite-save-button" onClick={save}>SAVE</button>
+          {isLiveSync ? (
+            <button
+              type="button"
+              className={`halite-sync-badge halite-sync-badge--${syncStatus}`}
+              onClick={save}
+              title="Settings sync to your watch automatically"
+            >
+              <span className="halite-sync-dot" aria-hidden="true" />
+              {syncLabel}
+            </button>
+          ) : (
+            <button className="halite-save-button" onClick={save}>SAVE</button>
+          )}
         </div>
       </header>
       <main className="halite-content">

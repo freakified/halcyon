@@ -123,8 +123,7 @@
         "name": "Internet",
         "parameters": {
           "domains": [
-            "api.open-meteo.com",
-            "halcyon.freakified.net"
+            "api.open-meteo.com"
           ]
         }
       }

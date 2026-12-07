@@ -193,6 +193,39 @@ button {
   background-color: var(--halite-orange-active);
 }
 
+.halite-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  padding: 0.55rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+.halite-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #2ecc71;
+}
+
+.halite-sync-badge--syncing .halite-sync-dot {
+  background-color: var(--halite-orange);
+}
+
+.halite-sync-badge--error {
+  color: #e74c3c;
+  border-color: #e74c3c;
+}
+
+.halite-sync-badge--error .halite-sync-dot {
+  background-color: #e74c3c;
+}
+
 .halite-reset-button {
   background-color: transparent;
   color: var(--text-muted);
