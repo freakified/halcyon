@@ -43,8 +43,8 @@ const SAMPLE_PLUGIN_VALUES: Record<string, string> = {
   'phone/phone_state.battery_level': '85%',
   'calendar/event.starts_at': '10:30',
   'calendar/event.name': 'MEETING',
-  'music/track.artist': 'DAFT PUNK',
-  'music/track.title': 'GET LUCKY',
+  'music/track.artist': 'ARTIST',
+  'music/track.title': 'TITLE',
 };
 // Sample weather condition (WMO code 0, "Clear") for previews. Mirrors
 // src/pkjs/languages.js WEATHER_CODES[0]. Only one condition is needed since

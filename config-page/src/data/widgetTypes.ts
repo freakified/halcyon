@@ -192,16 +192,10 @@ const CURATED_PLUGIN_PRESETS: CuratedPluginPreset[] = [
     requiredProperties: ['calendar/event.starts_at', 'calendar/event.name'],
   },
   {
-    value: '{p:music/track.artist}',
-    label: 'Now Playing: Artist',
+    value: '{p:music/track.title} - {p:music/track.artist}',
+    label: 'Now Playing',
     category: 'Music',
-    requiredProperties: ['music/track.artist'],
-  },
-  {
-    value: '{p:music/track.title}',
-    label: 'Now Playing: Song',
-    category: 'Music',
-    requiredProperties: ['music/track.title'],
+    requiredProperties: ['music/track.title', 'music/track.artist'],
   },
 ];
 
