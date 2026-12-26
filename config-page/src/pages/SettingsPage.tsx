@@ -7,6 +7,7 @@ import {
   ColorPicker,
   Select,
   ThemePicker,
+  SelectCards,
   CustomThemePanel,
   WidgetSelector,
   DonationLink,
@@ -275,16 +276,30 @@ export const SettingsPage: React.FC = () => {
       )}
 
       <Section title="Widget Appearance">
-        <Toggle
-          label="Uniform font size"
-          description="Use the same font size for all widgets"
-          messageKey="SETTING_USE_PRIMARY_WIDGET_FONT"
-        />
-        <Toggle
-          label="Larger font sizes"
-          description="Increases the size of widget text"
+        <SelectCards
+          label="Font size"
           messageKey="SETTING_USE_LARGE_FONTS"
+          options={[
+            { label: 'Compact', value: 2 },
+            { label: 'Standard', value: 0 },
+            { label: 'Large', value: 1 },
+          ]}
+          optionSettings={{
+            '2': { SETTING_USE_LARGE_FONTS: 2 },
+            '0': { SETTING_USE_LARGE_FONTS: 0 },
+            '1': { SETTING_USE_LARGE_FONTS: 1 },
+          }}
         />
+        {(Number(settings.SETTING_USE_LARGE_FONTS) !== 2 ||
+          capabilities.DISPLAY_200x228 ||
+          capabilities.DISPLAY_260x260_ROUND) && (
+          <Toggle
+            label="Use smaller font for outer widgets"
+            description="Display the top and bottom widgets in a smaller font"
+            messageKey="SETTING_USE_PRIMARY_WIDGET_FONT"
+            invert
+          />
+        )}
       </Section>
 
       <Section title="Status Icon">

@@ -8,15 +8,17 @@ export const Toggle: React.FC<{
   label: string;
   description?: string;
   messageKey: keyof Settings;
-}> = ({ label, description, messageKey }) => {
+  invert?: boolean;
+}> = ({ label, description, messageKey, invert = false }) => {
   const { settings, updateSetting } = useConfig();
-  const isSelected = !!settings[messageKey];
+  const raw = !!settings[messageKey];
+  const isSelected = invert ? !raw : raw;
 
 
   return (
     <Switch
       isSelected={isSelected}
-      onChange={(selected) => updateSetting(messageKey, selected ? 1 : 0)}
+      onChange={(selected) => updateSetting(messageKey, (invert ? !selected : selected) ? 1 : 0)}
       className="halite-item halite-toggle"
     >
       <FormItemLabel label={label} description={description} />

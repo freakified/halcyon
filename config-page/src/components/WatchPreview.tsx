@@ -15,7 +15,8 @@ export const WatchPreview: React.FC<WatchPreviewProps> = ({ overrideSettings, is
     const effectiveSettings = { ...settings, ...overrideSettings };
     const isRound = capabilities.ROUND && !capabilities.RECT;
     const isLarge = capabilities.DISPLAY_200x228 || capabilities.DISPLAY_260x260_ROUND;
-    const largeFonts = Number(effectiveSettings.SETTING_USE_LARGE_FONTS) === 1;
+    const fontSize = Number(effectiveSettings.SETTING_USE_LARGE_FONTS);
+    const fontSizeClass = fontSize === 1 ? ' large-fonts' : fontSize === 2 ? ' compact-fonts' : '';
     const previewDimensions = isRound ? { width: 180, height: 180 } : { width: 144, height: 168 };
     const altLabel = String(effectiveSettings.SETTING_ALT_LABEL || 'TYO');
     const altLabel2 = String(effectiveSettings.SETTING_ALT_LABEL2 || 'UTC');
@@ -35,7 +36,7 @@ export const WatchPreview: React.FC<WatchPreviewProps> = ({ overrideSettings, is
     return (
         <div className={`halite-watch-preview-container ${isRound ? 'round' : 'rect'}`}>
             <div
-                className={`halite-watch-face ${isRound ? 'round' : 'rect'} ${isLarge ? 'large' : 'small'}${largeFonts ? ' large-fonts' : ''}`}
+                className={`halite-watch-face ${isRound ? 'round' : 'rect'} ${isLarge ? 'large' : 'small'}${fontSizeClass}`}
                 style={previewDimensions}
             >
                 {isRound ? (

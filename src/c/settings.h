@@ -80,6 +80,14 @@ typedef enum {
 
 typedef enum { TEMP_UNIT_CELSIUS = 0, TEMP_UNIT_FAHRENHEIT = 1 } TempUnitType;
 
+// Stored in the former 1-byte `bool useLargeFonts` slot: 0=Standard, 1=Large
+// preserve existing flash data without a settings version bump.
+typedef enum {
+  FONT_SIZE_STANDARD = 0,
+  FONT_SIZE_LARGE = 1,
+  FONT_SIZE_COMPACT = 2
+} WidgetFontSizeType;
+
 // typedef enum {
 //   NO_VIBE = 0,
 //   VIBE_EVERY_HOUR = 1,
@@ -137,7 +145,7 @@ typedef struct {
   GColor nightSunFillColor;
 
   bool useNightTheme;
-  bool useLargeFonts;
+  uint8_t widgetFontSize;
   bool showLeadingZero;
   PipVisibilityType pipVisibility;
   TempUnitType tempUnit;
@@ -193,7 +201,7 @@ typedef struct {
   GColor nightSunFillColor;
 
   bool useNightTheme;
-  bool useLargeFonts;
+  uint8_t widgetFontSize;
   bool showLeadingZero;
 
   PipVisibilityType pipVisibility;

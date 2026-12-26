@@ -258,7 +258,9 @@ void inbox_received_callback(DictionaryIterator *iterator, void *context) {
   }
 
   if (useLargeFonts_tuple != NULL) {
-    globalSettings.useLargeFonts = (bool)useLargeFonts_tuple->value->int8;
+    uint8_t size = (uint8_t)useLargeFonts_tuple->value->int8;
+    globalSettings.widgetFontSize =
+        size <= FONT_SIZE_COMPACT ? size : FONT_SIZE_STANDARD;
   }
 
   if (usePrimaryFontForAllWidgets_tuple != NULL) {

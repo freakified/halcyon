@@ -168,7 +168,7 @@ static bool update_widget_text(void) {
 
 static void draw_center_text(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
-  bool useLargeFont = globalSettings.useLargeFonts;
+  uint8_t fontSize = globalSettings.widgetFontSize;
 
   bool useNightColors = false;
   if (globalSettings.useNightTheme) {
@@ -183,21 +183,42 @@ static void draw_center_text(Layer *layer, GContext *ctx) {
   int time_height = FONT_TIME_HEIGHT;
   int time_offset = FONT_TIME_OFFSET;
 
-  const char *primary_font_key =
-      useLargeFont ? FONT_WIDGET_PRIMARY_LARGE : FONT_WIDGET_PRIMARY;
-  GFont primary_font = fonts_get_system_font(primary_font_key);
-  int primary_height = useLargeFont ? FONT_WIDGET_PRIMARY_LARGE_HEIGHT
-                                    : FONT_WIDGET_PRIMARY_HEIGHT;
-  int primary_offset = useLargeFont ? FONT_WIDGET_PRIMARY_LARGE_OFFSET
-                                    : FONT_WIDGET_PRIMARY_OFFSET;
+  const char *primary_font_key;
+  int primary_height;
+  int primary_offset;
+  const char *secondary_font_key;
+  int secondary_height;
+  int secondary_offset;
 
-  const char *secondary_font_key =
-      useLargeFont ? FONT_WIDGET_SECONDARY_LARGE : FONT_WIDGET_SECONDARY;
+  switch (fontSize) {
+  case FONT_SIZE_LARGE:
+    primary_font_key = FONT_WIDGET_PRIMARY_LARGE;
+    primary_height = FONT_WIDGET_PRIMARY_LARGE_HEIGHT;
+    primary_offset = FONT_WIDGET_PRIMARY_LARGE_OFFSET;
+    secondary_font_key = FONT_WIDGET_SECONDARY_LARGE;
+    secondary_height = FONT_WIDGET_SECONDARY_LARGE_HEIGHT;
+    secondary_offset = FONT_WIDGET_SECONDARY_LARGE_OFFSET;
+    break;
+  case FONT_SIZE_COMPACT:
+    primary_font_key = FONT_WIDGET_PRIMARY_COMPACT;
+    primary_height = FONT_WIDGET_PRIMARY_COMPACT_HEIGHT;
+    primary_offset = FONT_WIDGET_PRIMARY_COMPACT_OFFSET;
+    secondary_font_key = FONT_WIDGET_SECONDARY_COMPACT;
+    secondary_height = FONT_WIDGET_SECONDARY_COMPACT_HEIGHT;
+    secondary_offset = FONT_WIDGET_SECONDARY_COMPACT_OFFSET;
+    break;
+  default:
+    primary_font_key = FONT_WIDGET_PRIMARY;
+    primary_height = FONT_WIDGET_PRIMARY_HEIGHT;
+    primary_offset = FONT_WIDGET_PRIMARY_OFFSET;
+    secondary_font_key = FONT_WIDGET_SECONDARY;
+    secondary_height = FONT_WIDGET_SECONDARY_HEIGHT;
+    secondary_offset = FONT_WIDGET_SECONDARY_OFFSET;
+    break;
+  }
+
+  GFont primary_font = fonts_get_system_font(primary_font_key);
   GFont secondary_font = fonts_get_system_font(secondary_font_key);
-  int secondary_height = useLargeFont ? FONT_WIDGET_SECONDARY_LARGE_HEIGHT
-                                      : FONT_WIDGET_SECONDARY_HEIGHT;
-  int secondary_offset = useLargeFont ? FONT_WIDGET_SECONDARY_LARGE_OFFSET
-                                      : FONT_WIDGET_SECONDARY_OFFSET;
 
   // ---- Color selection ----
   GColor timeColor =

@@ -64,7 +64,7 @@ void Settings_loadFromStorage() {
 
   // various appearance settings
   globalSettings.useNightTheme = true;
-  globalSettings.useLargeFonts = false;
+  globalSettings.widgetFontSize = FONT_SIZE_STANDARD;
   globalSettings.showLeadingZero = false;
   globalSettings.pipVisibility = PIP_SHOW_ALL;
   globalSettings.tempUnit = TEMP_UNIT_CELSIUS;
@@ -93,7 +93,7 @@ void Settings_loadFromStorage() {
   globalSettings.altCity2Label[ALT_CITY_LABEL_LEN - 1] = '\0';
   globalSettings.altCity2UtcOffset = 0;
   globalSettings.localUtcOffset = 0;
-  globalSettings.usePrimaryFontForAllWidgets = false;
+  globalSettings.usePrimaryFontForAllWidgets = true;
   globalSettings.enableStatusBar = true;
   globalSettings.statusShowConnection = false;
 
