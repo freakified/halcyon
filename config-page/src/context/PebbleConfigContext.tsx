@@ -10,6 +10,7 @@ import {
   isPebbleBridgeAvailable,
   PkjsAckResponse,
   PkjsStateResponse,
+  PluginSummary,
   sendToPkjs
 } from '../utils/pebbleBridge';
 
@@ -17,6 +18,8 @@ export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
 interface ConfigContextType {
   settings: Settings;
+  plugins: PluginSummary[];
+  pluginPermissions: Record<string, string>;
   updateSetting: (key: string, value: unknown) => void;
   updateSettings: (partial: Record<string, unknown>) => void;
   resetToDefaults: () => void;
@@ -87,6 +90,8 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [watchInfo, setWatchInfo] = useState<WatchInfo | null>(() => parseWatchInfo());
   const capabilities = useMemo(() => evaluateCapabilities(watchInfo), [watchInfo]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [plugins, setPlugins] = useState<PluginSummary[]>([]);
+  const [pluginPermissions, setPluginPermissions] = useState<Record<string, string>>({});
 
   const [settings, setSettings] = useState<Settings>(() => {
     const initialCapabilities = evaluateCapabilities(parseWatchInfo());
@@ -158,6 +163,12 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
           ...migrateLegacyCities(persisted)
         };
         setWatchInfo(resolvedWatchInfo);
+        setPlugins(Array.isArray(state.plugins) ? state.plugins : []);
+        setPluginPermissions(
+          state.pluginPermissions && typeof state.pluginPermissions === 'object'
+            ? state.pluginPermissions
+            : {}
+        );
         setSettings(applyThemeSelections(merged, resolvedCapabilities));
         setSyncStatus('synced');
       })
@@ -213,7 +224,7 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   return (
     <WatchInfoContext.Provider value={{ watchInfo, capabilities }}>
-      <ConfigContext.Provider value={{ settings, updateSetting, updateSettings, resetToDefaults, save, isLiveSync, syncStatus }}>
+      <ConfigContext.Provider value={{ settings, plugins, pluginPermissions, updateSetting, updateSettings, resetToDefaults, save, isLiveSync, syncStatus }}>
         {children}
       </ConfigContext.Provider>
     </WatchInfoContext.Provider>

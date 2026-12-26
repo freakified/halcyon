@@ -22,6 +22,7 @@ const SET_LABELS = ["SET", "COUCHER", "UNTERGANG", "PUESTA", "TRAMONTO", "ONDER"
 const RAIN_LABELS = ["RAIN", "PLUIE", "REGEN", "LLUVIA", "PIOGGIA", "REGEN", "YAĞMUR", "DÉŠŤ", "CHUVA", "ΒΡΟΧΗ", "REGN", "DESZCZ", "DÁŽĎ", "MƯA", "PLOAIE", "PLUJA", "REGN", "ДОЖДЬ", "VIHM", "EURIA", "SADE", "REGN", "LIETUS", "DEŽ", "ESŐ", "KIŠA", "BÁISTEACH", "LIETUS", "KIŠA", "雨", "HUJAN", "ДОЩ", "GLAW", "CHUVIA", "雨", "비", "גשם", "RAIN"];
 const UV_LABELS = ["UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV"];
 const BPM_LABELS = ["BPM", "BPM", "BPM", "PPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "УД/МИН", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "次/分", "BPM", "УД/ХВ", "BPM", "BPM", "拍/分", "BPM", "פעימות", "BPM"];
+const PHONE_LABELS = ["PHONE", "TÉL", "HANDY", "MÓVIL", "TEL", "TEL", "TEL", "MOBIL", "TEL", "ΤΗΛ", "MOBIL", "TEL", "MOBIL", "ĐT", "TEL", "MÒBIL", "MOBIL", "ТЕЛ", "TEL", "MUGIK", "PUH", "MOBIL", "TEL", "TEL", "TEL", "MOB", "FÓN", "TEL", "ТЕЛ", "手机", "HP", "ТЕЛ", "FFÔN", "MÓBIL", "スマホ", "폰", "טלפון", "PHONE"];
 
 const TRANSLATIONS: Record<string, string[]> = {
   STEPS: STEPS_LABELS,
@@ -35,6 +36,15 @@ const TRANSLATIONS: Record<string, string[]> = {
   RAIN: RAIN_LABELS,
   UV: UV_LABELS,
   BPM: BPM_LABELS,
+  PHONE: PHONE_LABELS,
+};
+
+const SAMPLE_PLUGIN_VALUES: Record<string, string> = {
+  'phone/phone_state.battery_level': '85%',
+  'calendar/event.starts_at': '10:30',
+  'calendar/event.name': 'MEETING',
+  'music/track.artist': 'DAFT PUNK',
+  'music/track.title': 'GET LUCKY',
 };
 // Sample weather condition (WMO code 0, "Clear") for previews. Mirrors
 // src/pkjs/languages.js WEATHER_CODES[0]. Only one condition is needed since
@@ -186,6 +196,17 @@ export const renderPreview = (
   out = out.replace(/\{t:([A-Z_]+)\}/g, (match, key) => {
     return TRANSLATIONS[key] ? TRANSLATIONS[key][idx] : match;
   });
+
+  // Pebble Plugin token preview {p:category/item.property}
+  out = out.replace(
+    /\{p:([a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\.([a-zA-Z0-9_-]+))\}/g,
+    (_match, fullKey: string, prop: string) => {
+      if (SAMPLE_PLUGIN_VALUES[fullKey]) {
+        return SAMPLE_PLUGIN_VALUES[fullKey];
+      }
+      return prop.replace(/[_-]+/g, ' ').toUpperCase();
+    },
+  );
 
   // Strip any unrecognized {tokens} so previews don't show raw braces.
   out = out.replace(/\{[a-z_:%]+\}/gi, '');

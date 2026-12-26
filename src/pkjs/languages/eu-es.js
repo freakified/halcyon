@@ -52,6 +52,7 @@ module.exports = {
     "SET": "ILUNABAR",
     "RAIN": "EURIA",
     "UV": "UV",
-    "BPM": "BPM"
+    "BPM": "BPM",
+    "PHONE": "MUGIK"
   }
 };

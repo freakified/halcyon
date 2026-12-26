@@ -3,6 +3,7 @@ var Weather = require('./weather');
 var Languages = require('./languages');
 var Timezone = require('./timezone');
 var LegacyCities = require('./legacy_cities');
+var Plugins = require('./plugins');
 
 // Cached data (in-memory; also persisted to localStorage)
 var cachedWeather = null;
@@ -74,6 +75,19 @@ function getDefaultWidgets() {
   }
 
   return defaults;
+}
+
+function getActiveWidgetFormats(settings) {
+  var defaultWidgets = getDefaultWidgets();
+  settings = settings || {};
+  return WIDGET_SLOT_KEYS.map(function (key) {
+    var fmt = settings[key];
+    return (fmt === undefined || fmt === null) ? defaultWidgets[key] : fmt;
+  });
+}
+
+function syncPluginSubscriptions(settings) {
+  Plugins.syncSubscriptions(getActiveWidgetFormats(settings), sendDataToWatch);
 }
 
 function settingsUseWeather(settings) {
@@ -236,7 +250,39 @@ function applyJsTokens(formatStr, weather, solar, isImperial, use24h, lang) {
     return L.labels[key] || match;
   });
 
+  // Pebble Plugin token substitution {p:category/item.property}
+  result = Plugins.substituteTokens(result, lang);
+
   return result;
+}
+
+// Matches WIDGET_TEXT_LEN - 1 in src/c/widgets.h (48-byte buffer incl. NUL)
+var WIDGET_TEXT_MAX_BYTES = 47;
+
+function truncateUtf8Bytes(str, maxBytes) {
+  if (typeof str !== 'string') return '';
+  var bytes = 0;
+  var i = 0;
+  while (i < str.length) {
+    var code = str.charCodeAt(i);
+    var charLen = 1;
+    var byteLen;
+    if (code <= 0x7f) {
+      byteLen = 1;
+    } else if (code <= 0x7ff) {
+      byteLen = 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      // Surrogate pair (4-byte UTF-8)
+      charLen = 2;
+      byteLen = 4;
+    } else {
+      byteLen = 3;
+    }
+    if (bytes + byteLen > maxBytes) break;
+    bytes += byteLen;
+    i += charLen;
+  }
+  return str.slice(0, i);
 }
 
 // ---- Build and send all data to watch ----
@@ -270,7 +316,7 @@ function sendDataToWatch() {
     if (fmt !== undefined && fmt !== null) {
       // Apply JS tokens; C tokens pass through untouched
       var processed = applyJsTokens(fmt, weather, cachedSolar, isImperial, use24h, lang);
-      msg[key] = processed;
+      msg[key] = truncateUtf8Bytes(processed, WIDGET_TEXT_MAX_BYTES);
     }
   });
 
@@ -433,6 +479,9 @@ Pebble.addEventListener('ready', function (e) {
     localStorage.setItem('halcyonSettings', JSON.stringify(cachedSettings));
   }
 
+  // Subscribe to any plugin sources referenced in the active widget slots
+  syncPluginSubscriptions(cachedSettings);
+
   // If we have cached data, send it immediately so the watch has something
   // (uses defaults if no settings configured yet)
   sendDataToWatch();
@@ -567,6 +616,9 @@ function applyConfigSettings(configData) {
     function (e) { console.log('Error sending config: ' + JSON.stringify(e)); }
   );
 
+  // Reconcile plugin subscriptions before sending widget strings
+  syncPluginSubscriptions(configData);
+
   // Now apply Pass 1 to widget strings and send them with current weather/solar data
   sendDataToWatch();
 
@@ -585,9 +637,14 @@ Pebble.addEventListener('configmessage', function (e) {
   console.log('Received configmessage: ' + JSON.stringify(msg.type));
 
   if (msg.type === 'getState') {
-    e.respond({
-      watchInfo: getSafeWatchInfo(),
-      settings: getPersistedSettings()
+    var plugins = Plugins.enumeratePlugins();
+    Plugins.queryPermissions(plugins).then(function (pluginPermissions) {
+      e.respond({
+        watchInfo: getSafeWatchInfo(),
+        settings: getPersistedSettings(),
+        plugins: plugins,
+        pluginPermissions: pluginPermissions
+      });
     });
     return;
   }

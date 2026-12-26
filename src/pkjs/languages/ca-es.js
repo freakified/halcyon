@@ -52,6 +52,7 @@ module.exports = {
     "SET": "POSTA",
     "RAIN": "PLUJA",
     "UV": "UV",
-    "BPM": "BPM"
+    "BPM": "BPM",
+    "PHONE": "MÒBIL"
   }
 };

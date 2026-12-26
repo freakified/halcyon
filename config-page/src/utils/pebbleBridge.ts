@@ -30,9 +30,25 @@ declare global {
   }
 }
 
+export interface PluginSourceSummary {
+  category: string;
+  items: string[];
+  properties?: Record<string, string[]>;
+  supportsMultiple?: boolean;
+  callerPermissions?: Array<{ name: string }>;
+}
+
+export interface PluginSummary {
+  uuid: string;
+  name: string;
+  sources?: PluginSourceSummary[];
+}
+
 export interface PkjsStateResponse {
   watchInfo?: WatchInfo | null;
   settings?: Record<string, unknown>;
+  plugins?: PluginSummary[];
+  pluginPermissions?: Record<string, string>;
   error?: string;
 }
 

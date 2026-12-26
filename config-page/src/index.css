@@ -973,13 +973,33 @@ input[type='checkbox'] {
 }
 
 /* Widget Selector */
+.widget-selector-wrapper {
+  border-bottom: 1px solid var(--border-color);
+}
+
 .widget-selector-container {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 16px;
   padding: 1.25rem 1rem;
-  border-bottom: 1px solid var(--border-color);
+}
+
+.widget-permission-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 1rem 1rem;
+}
+
+.widget-permission-warning {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 85, 0, 0.35);
+  background: rgba(255, 85, 0, 0.08);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--text-main);
 }
 
 .widget-selector-preview {

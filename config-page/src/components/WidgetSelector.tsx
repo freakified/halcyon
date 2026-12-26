@@ -2,7 +2,13 @@ import React from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { WatchPreview } from './WatchPreview';
 import { useCapabilities, useConfig } from '../context/PebbleConfigContext';
-import { getWidgetOptions, getWidgetTokens, WidgetOption, WidgetToken } from '../data/widgetTypes';
+import {
+    getPendingPluginPermissions,
+    getWidgetOptions,
+    getWidgetTokens,
+    WidgetOption,
+    WidgetToken,
+} from '../data/widgetTypes';
 import { renderPreview } from '../data/i18nPreview';
 
 type WidgetSettingKey =
@@ -12,7 +18,9 @@ type WidgetSettingKey =
     | 'SETTING_WIDGET_LOWER_SECONDARY';
 
 const CUSTOM_VALUE = '__custom__';
-const MAX_WIDGET_FORMAT_LENGTH = 47;
+// Templates live in PKJS localStorage and have JS/plugin tokens substituted
+// before being sent to the watch (where rendered strings are capped at 47 bytes).
+const MAX_WIDGET_FORMAT_LENGTH = 256;
 
 const isPresetValue = (value: string, options: WidgetOption[]) =>
     options.some((option) => option.value === value && option.value !== CUSTOM_VALUE);
@@ -279,61 +287,106 @@ const WidgetSlotControl: React.FC<WidgetSlotControlProps> = ({
     );
 };
 
+const formatWidgetList = (labels: string[]): string => {
+    if (labels.length <= 1) return labels[0] || 'This widget';
+    if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+    return `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`;
+};
+
 export const WidgetSelector: React.FC<{ showPreview?: boolean }> = ({ showPreview = true }) => {
     const capabilities = useCapabilities();
-    const { settings } = useConfig();
+    const { settings, plugins, pluginPermissions } = useConfig();
     const lang = Number(settings.SETTING_LANGUAGE) || 0;
     const isImperial = Number(settings.SETTING_TEMP_UNIT) === 1;
     const altLabel = String(settings.SETTING_ALT_LABEL || 'TYO');
     const altLabel2 = String(settings.SETTING_ALT_LABEL2 || 'UTC');
     const isRound = capabilities.ROUND && !capabilities.RECT;
+
     const widgetOptions = React.useMemo(
-        () => getWidgetOptions(lang, capabilities, isImperial, altLabel, altLabel2),
-        [lang, capabilities, isImperial, altLabel, altLabel2],
+        () => getWidgetOptions(lang, capabilities, isImperial, altLabel, altLabel2, plugins),
+        [lang, capabilities, isImperial, altLabel, altLabel2, plugins],
     );
-    const widgetTokens = React.useMemo(() => getWidgetTokens(capabilities), [capabilities]);
+    const widgetTokens = React.useMemo(() => getWidgetTokens(capabilities, plugins), [capabilities, plugins]);
+
+    const activeSlots = React.useMemo(
+        () => [
+            { slotLabel: 'Upper text 2', value: String(settings.SETTING_WIDGET_UPPER_SECONDARY ?? '') },
+            { slotLabel: 'Upper text 1', value: String(settings.SETTING_WIDGET_UPPER_PRIMARY ?? '') },
+            { slotLabel: 'Lower text 1', value: String(settings.SETTING_WIDGET_LOWER_PRIMARY ?? '') },
+            { slotLabel: 'Lower text 2', value: String(settings.SETTING_WIDGET_LOWER_SECONDARY ?? '') },
+        ],
+        [
+            settings.SETTING_WIDGET_UPPER_SECONDARY,
+            settings.SETTING_WIDGET_UPPER_PRIMARY,
+            settings.SETTING_WIDGET_LOWER_PRIMARY,
+            settings.SETTING_WIDGET_LOWER_SECONDARY,
+        ],
+    );
+
+    const pendingPermissions = React.useMemo(
+        () => getPendingPluginPermissions(activeSlots, plugins, pluginPermissions, widgetOptions),
+        [activeSlots, plugins, pluginPermissions, widgetOptions],
+    );
 
     return (
-        <div className="widget-selector-container">
-            {showPreview && (
-                <div className={`widget-selector-preview ${isRound ? 'round' : 'rect'}`}>
-                    <WatchPreview />
+        <div className="widget-selector-wrapper">
+            <div className="widget-selector-container">
+                {showPreview && (
+                    <div className={`widget-selector-preview ${isRound ? 'round' : 'rect'}`}>
+                        <WatchPreview />
+                    </div>
+                )}
+                <div className="widget-selector-controls">
+                    <WidgetSlotControl
+                        label="Upper text 2"
+                        messageKey="SETTING_WIDGET_UPPER_SECONDARY"
+                        options={widgetOptions}
+                        tokens={widgetTokens}
+                        lang={lang}
+                        isImperial={isImperial}
+                    />
+                    <WidgetSlotControl
+                        label="Upper text 1"
+                        messageKey="SETTING_WIDGET_UPPER_PRIMARY"
+                        options={widgetOptions}
+                        tokens={widgetTokens}
+                        lang={lang}
+                        isImperial={isImperial}
+                    />
+                    <WidgetSlotControl
+                        label="Lower text 1"
+                        messageKey="SETTING_WIDGET_LOWER_PRIMARY"
+                        options={widgetOptions}
+                        tokens={widgetTokens}
+                        lang={lang}
+                        isImperial={isImperial}
+                    />
+                    <WidgetSlotControl
+                        label="Lower text 2"
+                        messageKey="SETTING_WIDGET_LOWER_SECONDARY"
+                        options={widgetOptions}
+                        tokens={widgetTokens}
+                        lang={lang}
+                        isImperial={isImperial}
+                    />
+                </div>
+            </div>
+
+            {pendingPermissions.length > 0 && (
+                <div className="widget-permission-warnings" role="status" aria-live="polite">
+                    {pendingPermissions.map((item) => {
+                        const widgetNames = formatWidgetList(item.widgetLabels);
+                        const verb = item.widgetLabels.length > 1 ? 'require' : 'requires';
+                        return (
+                            <div className="widget-permission-warning" key={item.sourceKey}>
+                                <span>
+                                    <strong>{widgetNames}</strong> {verb} {item.pluginName} permission. You&apos;ll be prompted to allow it in the Pebble app.
+                                </span>
+                            </div>
+                        );
+                    })}
                 </div>
             )}
-            <div className="widget-selector-controls">
-                <WidgetSlotControl
-                    label="Upper text 2"
-                    messageKey="SETTING_WIDGET_UPPER_SECONDARY"
-                    options={widgetOptions}
-                    tokens={widgetTokens}
-                    lang={lang}
-                    isImperial={isImperial}
-                />
-                <WidgetSlotControl
-                    label="Upper text 1"
-                    messageKey="SETTING_WIDGET_UPPER_PRIMARY"
-                    options={widgetOptions}
-                    tokens={widgetTokens}
-                    lang={lang}
-                    isImperial={isImperial}
-                />
-                <WidgetSlotControl
-                    label="Lower text 1"
-                    messageKey="SETTING_WIDGET_LOWER_PRIMARY"
-                    options={widgetOptions}
-                    tokens={widgetTokens}
-                    lang={lang}
-                    isImperial={isImperial}
-                />
-                <WidgetSlotControl
-                    label="Lower text 2"
-                    messageKey="SETTING_WIDGET_LOWER_SECONDARY"
-                    options={widgetOptions}
-                    tokens={widgetTokens}
-                    lang={lang}
-                    isImperial={isImperial}
-                />
-            </div>
         </div>
     );
 };

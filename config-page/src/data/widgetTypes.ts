@@ -3,6 +3,7 @@
 // reflect the user's selected language.
 
 import { Capabilities } from '../context/types';
+import { PluginSummary } from '../utils/pebbleBridge';
 import { renderPreview } from './i18nPreview';
 
 export interface WidgetOption {
@@ -128,6 +129,7 @@ export const WIDGET_TOKENS: WidgetToken[] = [
   { token: '{dist_unit}', label: 'Dist. Unit', category: 'Health & Device', requires: 'HEALTH' },
   { token: '{hr}', label: 'Heart Rate', category: 'Health & Device', requires: 'HRM' },
   { token: '{batt}', label: 'Battery', category: 'Health & Device' },
+  { token: '{t:PHONE}', label: 'Phone Label', category: 'Health & Device' },
   { token: '{alarm}', label: 'Next Alarm Time', category: 'Health & Device', requires: 'ALARMS' },
   { token: '{temp}', label: 'Current Temp', category: 'Weather' },
   { token: '{thi}', label: 'Today\'s High Temp', category: 'Weather' },
@@ -164,9 +166,196 @@ export const containsWidgets = (
   return widgetValues.some((value) => tokens.some((token) => value?.includes(token)));
 };
 
+const DISPLAYABLE_PLUGIN_SHAPES = new Set(['shortText', 'longText', 'numericValue', 'boolean']);
+const HIDDEN_PLUGIN_CATEGORIES = new Set(['watch', 'preferences']);
+const HIDDEN_PLUGIN_SOURCES = new Set(['phone/find_my_phone']);
+const PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)\}/g;
+
+interface CuratedPluginPreset {
+  value: string;
+  label: string;
+  category: string;
+  requiredProperties: string[];
+}
+
+const CURATED_PLUGIN_PRESETS: CuratedPluginPreset[] = [
+  {
+    value: '{t:PHONE} {p:phone/phone_state.battery_level}',
+    label: 'Phone Battery',
+    category: 'Device',
+    requiredProperties: ['phone/phone_state.battery_level'],
+  },
+  {
+    value: '{p:calendar/event.starts_at} {p:calendar/event.name}',
+    label: 'Next Calendar Event',
+    category: 'Calendar',
+    requiredProperties: ['calendar/event.starts_at', 'calendar/event.name'],
+  },
+  {
+    value: '{p:music/track.artist}',
+    label: 'Now Playing: Artist',
+    category: 'Music',
+    requiredProperties: ['music/track.artist'],
+  },
+  {
+    value: '{p:music/track.title}',
+    label: 'Now Playing: Song',
+    category: 'Music',
+    requiredProperties: ['music/track.title'],
+  },
+];
+
+const humanizeSlug = (slug: string): string =>
+  slug
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+
+const isDisplayableProperty = (shapes?: string[]): boolean => {
+  if (!Array.isArray(shapes) || shapes.length === 0) return false;
+  return shapes.some((shape) => DISPLAYABLE_PLUGIN_SHAPES.has(shape));
+};
+
+const getAvailablePluginPropertySet = (plugins: PluginSummary[]): Set<string> => {
+  const available = new Set<string>();
+  for (const plugin of plugins) {
+    for (const source of plugin.sources ?? []) {
+      const properties = source.properties ?? {};
+      for (const item of source.items) {
+        for (const [propName, shapes] of Object.entries(properties)) {
+          if (isDisplayableProperty(shapes)) {
+            available.add(`${source.category}/${item}.${propName}`);
+          }
+        }
+      }
+    }
+  }
+  return available;
+};
+
+export const getPluginWidgetTokens = (plugins: PluginSummary[]): WidgetToken[] => {
+  const tokens: WidgetToken[] = [];
+  const seen = new Set<string>();
+
+  for (const plugin of plugins) {
+    const sources = plugin.sources ?? [];
+    for (const source of sources) {
+      if (HIDDEN_PLUGIN_CATEGORIES.has(source.category)) continue;
+      const properties = source.properties ?? {};
+      const propEntries = Object.entries(properties).filter(([, shapes]) => isDisplayableProperty(shapes));
+      if (propEntries.length === 0) continue;
+
+      const categoryLabel = `Plugin: ${plugin.name || humanizeSlug(source.category)}`;
+      const visibleItems = source.items.filter(
+        (item) => !HIDDEN_PLUGIN_SOURCES.has(`${source.category}/${item}`),
+      );
+      if (visibleItems.length === 0) continue;
+      const multiItem = visibleItems.length > 1;
+
+      for (const item of visibleItems) {
+        for (const [propName] of propEntries) {
+          const token = `{p:${source.category}/${item}.${propName}}`;
+          if (seen.has(token)) continue;
+          seen.add(token);
+
+          const propLabel = humanizeSlug(propName);
+          const label = multiItem ? `${humanizeSlug(item)} · ${propLabel}` : propLabel;
+          tokens.push({ token, label, category: categoryLabel });
+        }
+      }
+    }
+  }
+
+  return tokens;
+};
+
+export interface PendingPluginPermission {
+  sourceKey: string;
+  pluginName: string;
+  missingPermissions: string[];
+  widgetLabels: string[];
+}
+
+export const getPendingPluginPermissions = (
+  slots: Array<{ slotLabel: string; value: string }>,
+  plugins: PluginSummary[],
+  pluginPermissions: Record<string, string>,
+  options: WidgetOption[],
+): PendingPluginPermission[] => {
+  const sourceInfo = new Map<string, { pluginName: string; perms: string[] }>();
+
+  for (const plugin of plugins) {
+    for (const source of plugin.sources ?? []) {
+      const perms = (source.callerPermissions ?? [])
+        .map((p) => p?.name)
+        .filter((name): name is string => Boolean(name));
+      if (perms.length === 0) continue;
+
+      for (const item of source.items) {
+        const key = `${source.category}/${item}`;
+        const existing = sourceInfo.get(key);
+        if (!existing) {
+          sourceInfo.set(key, {
+            pluginName: plugin.name || humanizeSlug(source.category),
+            perms: [...perms],
+          });
+        } else {
+          for (const perm of perms) {
+            if (!existing.perms.includes(perm)) existing.perms.push(perm);
+          }
+        }
+      }
+    }
+  }
+
+  const labelByValue = new Map<string, string>();
+  for (const opt of options) {
+    if (opt.value && opt.value !== '__custom__') {
+      labelByValue.set(opt.value, opt.label);
+    }
+  }
+
+  const pendingBySource = new Map<string, PendingPluginPermission>();
+
+  for (const slot of slots) {
+    if (!slot.value || !slot.value.includes('{p:')) continue;
+    PLUGIN_TOKEN_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = PLUGIN_TOKEN_RE.exec(slot.value)) !== null) {
+      const sourceKey = `${match[1]}/${match[2]}`;
+      const info = sourceInfo.get(sourceKey);
+      if (!info) continue;
+
+      const missing = info.perms.filter((perm) => pluginPermissions[perm] !== 'granted');
+      if (missing.length === 0) continue;
+
+      const widgetLabel = labelByValue.get(slot.value) || slot.slotLabel;
+      const existing = pendingBySource.get(sourceKey);
+      if (!existing) {
+        pendingBySource.set(sourceKey, {
+          sourceKey,
+          pluginName: info.pluginName,
+          missingPermissions: missing,
+          widgetLabels: [widgetLabel],
+        });
+      } else if (!existing.widgetLabels.includes(widgetLabel)) {
+        existing.widgetLabels.push(widgetLabel);
+      }
+    }
+  }
+
+  return Array.from(pendingBySource.values());
+};
+
 /** The tokens the custom widget editor offers on this watch */
-export const getWidgetTokens = (capabilities: Capabilities): WidgetToken[] =>
-  WIDGET_TOKENS.filter((token) => isAvailable(token, capabilities));
+export const getWidgetTokens = (
+  capabilities: Capabilities,
+  plugins: PluginSummary[] = [],
+): WidgetToken[] => [
+  ...WIDGET_TOKENS.filter((token) => isAvailable(token, capabilities)),
+  ...getPluginWidgetTokens(plugins),
+];
 
 export const getWidgetOptions = (
   lang: number,
@@ -174,15 +363,27 @@ export const getWidgetOptions = (
   isImperial: boolean = false,
   altLabel: string = 'TYO',
   altLabel2: string = 'UTC',
+  plugins: PluginSummary[] = [],
 ): WidgetOption[] => {
-  return WIDGET_TEMPLATES.filter((t) => isAvailable(t, capabilities))
-    .map((t) => {
-      const preview =
-        t.value && t.value !== '__custom__'
-          ? renderPreview(t.value, lang, isImperial, altLabel, altLabel2)
-          : '';
-      return { value: t.value, label: t.label, preview, category: t.category };
-    });
+  const builtIn = WIDGET_TEMPLATES.filter((t) => isAvailable(t, capabilities)).map((t) => {
+    const preview =
+      t.value && t.value !== '__custom__'
+        ? renderPreview(t.value, lang, isImperial, altLabel, altLabel2)
+        : '';
+    return { value: t.value, label: t.label, preview, category: t.category };
+  });
+
+  const availableProps = getAvailablePluginPropertySet(plugins);
+  const curatedPlugins = CURATED_PLUGIN_PRESETS.filter((preset) =>
+    preset.requiredProperties.every((prop) => availableProps.has(prop)),
+  ).map((preset) => ({
+    value: preset.value,
+    label: preset.label,
+    preview: renderPreview(preset.value, lang, isImperial, altLabel, altLabel2),
+    category: preset.category,
+  }));
+
+  return [...builtIn, ...curatedPlugins];
 };
 
 // Look up the rendered preview for a stored format string. Used by WatchPreview
