@@ -46,11 +46,77 @@ static time_t s_last_update_time = 0;
 // ============================================================
 typedef struct {
   const char *text;
+  const char *font_key;
   GFont font;
   int height; // true pixel height from metrics
   int offset; // top dead-space offset from metrics
   GColor color;
+  bool is_widget;
 } SlotDescriptor;
+
+#define TEXT_PIP_MARGIN 6
+
+#if defined(PBL_ROUND)
+static int int_sqrt(int n) {
+  if (n <= 0) return 0;
+  int x = n;
+  int y = (x + 1) / 2;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) / 2;
+  }
+  return x;
+}
+#endif
+
+// Available horizontal width inside the center frame (and pips) at vertical
+// band [slot_y, slot_y + slot_h] within infoLayer.
+static int get_slot_max_width(GRect bounds, int slot_y, int slot_h) {
+#if defined(PBL_ROUND)
+  int cy = bounds.size.h / 2;
+  int r = bounds.size.h / 2 - TEXT_PIP_MARGIN;
+  int dy_top = slot_y - cy;
+  if (dy_top < 0) dy_top = -dy_top;
+  int dy_bot = (slot_y + slot_h) - cy;
+  if (dy_bot < 0) dy_bot = -dy_bot;
+  int dy = dy_top > dy_bot ? dy_top : dy_bot;
+  if (dy >= r) return 40;
+  int max_w = 2 * int_sqrt(r * r - dy * dy);
+  return max_w > 40 ? max_w : 40;
+#else
+  (void)slot_y;
+  (void)slot_h;
+  int max_w = bounds.size.w - 2 * (EDGE_THICKNESS + TEXT_PIP_MARGIN);
+  return max_w > 40 ? max_w : 40;
+#endif
+}
+
+// Step a widget slot down one Gothic Bold size if its text exceeds max_w.
+static void maybe_shrink_slot_font(SlotDescriptor *s, int max_w) {
+  if (!s->is_widget || !s->text || s->text[0] == '\0') return;
+
+  GSize sz = graphics_text_layout_get_content_size(
+      s->text, s->font, GRect(0, 0, 1000, 100), GTextOverflowModeFill,
+      GTextAlignmentLeft);
+  if (sz.w <= max_w) return;
+
+  if (strcmp(s->font_key, FONT_KEY_GOTHIC_28_BOLD) == 0) {
+    s->font_key = FONT_KEY_GOTHIC_24_BOLD;
+    s->font = fonts_get_system_font(s->font_key);
+    s->height = METRIC_GOTHIC_24_HEIGHT;
+    s->offset = METRIC_GOTHIC_24_OFFSET;
+  } else if (strcmp(s->font_key, FONT_KEY_GOTHIC_24_BOLD) == 0) {
+    s->font_key = FONT_KEY_GOTHIC_18_BOLD;
+    s->font = fonts_get_system_font(s->font_key);
+    s->height = METRIC_GOTHIC_18_HEIGHT;
+    s->offset = METRIC_GOTHIC_18_OFFSET;
+  } else if (strcmp(s->font_key, FONT_KEY_GOTHIC_18_BOLD) == 0) {
+    s->font_key = FONT_KEY_GOTHIC_14_BOLD;
+    s->font = fonts_get_system_font(s->font_key);
+    s->height = METRIC_GOTHIC_14_HEIGHT;
+    s->offset = METRIC_GOTHIC_14_OFFSET;
+  }
+}
 
 // Buffer storage for each of the 4 widget slots. Populated by
 // update_widget_text() on the minute tick / settings change, then read by
@@ -112,19 +178,22 @@ static void draw_center_text(Layer *layer, GContext *ctx) {
   }
 
   // ---- Font selection ----
-  GFont time_font = fonts_get_system_font(FONT_TIME);
+  const char *time_font_key = FONT_TIME;
+  GFont time_font = fonts_get_system_font(time_font_key);
   int time_height = FONT_TIME_HEIGHT;
   int time_offset = FONT_TIME_OFFSET;
 
-  GFont primary_font = fonts_get_system_font(
-      useLargeFont ? FONT_WIDGET_PRIMARY_LARGE : FONT_WIDGET_PRIMARY);
+  const char *primary_font_key =
+      useLargeFont ? FONT_WIDGET_PRIMARY_LARGE : FONT_WIDGET_PRIMARY;
+  GFont primary_font = fonts_get_system_font(primary_font_key);
   int primary_height = useLargeFont ? FONT_WIDGET_PRIMARY_LARGE_HEIGHT
                                     : FONT_WIDGET_PRIMARY_HEIGHT;
   int primary_offset = useLargeFont ? FONT_WIDGET_PRIMARY_LARGE_OFFSET
                                     : FONT_WIDGET_PRIMARY_OFFSET;
 
-  GFont secondary_font = fonts_get_system_font(
-      useLargeFont ? FONT_WIDGET_SECONDARY_LARGE : FONT_WIDGET_SECONDARY);
+  const char *secondary_font_key =
+      useLargeFont ? FONT_WIDGET_SECONDARY_LARGE : FONT_WIDGET_SECONDARY;
+  GFont secondary_font = fonts_get_system_font(secondary_font_key);
   int secondary_height = useLargeFont ? FONT_WIDGET_SECONDARY_LARGE_HEIGHT
                                       : FONT_WIDGET_SECONDARY_HEIGHT;
   int secondary_offset = useLargeFont ? FONT_WIDGET_SECONDARY_LARGE_OFFSET
@@ -146,60 +215,80 @@ static void draw_center_text(Layer *layer, GContext *ctx) {
   int num_slots = 0;
 
 // Helper macro to push a slot
-#define PUSH_SLOT(txt, fnt, h, off, col)                                       \
+#define PUSH_SLOT(txt, fkey, fnt, h, off, col, is_w)                           \
   do {                                                                         \
     slots[num_slots].text = (txt);                                             \
+    slots[num_slots].font_key = (fkey);                                        \
     slots[num_slots].font = (fnt);                                             \
     slots[num_slots].height = (h);                                             \
     slots[num_slots].offset = (off);                                           \
     slots[num_slots].color = (col);                                            \
+    slots[num_slots].is_widget = (is_w);                                       \
     num_slots++;                                                               \
   } while (0)
 
   // Upper secondary (topmost)
   if (!s_quick_view_visible && widgetTextUS[0] != '\0') {
     PUSH_SLOT(widgetTextUS,
+              globalSettings.usePrimaryFontForAllWidgets ? primary_font_key
+                                                         : secondary_font_key,
               globalSettings.usePrimaryFontForAllWidgets ? primary_font
                                                           : secondary_font,
               globalSettings.usePrimaryFontForAllWidgets ? primary_height
                                                           : secondary_height,
               globalSettings.usePrimaryFontForAllWidgets ? primary_offset
                                                           : secondary_offset,
-              secondaryColor);
+              secondaryColor, true);
   }
 
   // Upper primary
   if (widgetTextUP[0] != '\0') {
-    PUSH_SLOT(widgetTextUP, primary_font, primary_height, primary_offset,
-              primaryColor);
+    PUSH_SLOT(widgetTextUP, primary_font_key, primary_font, primary_height,
+              primary_offset, primaryColor, true);
   }
 
   // Time (always present)
-  PUSH_SLOT(timeText, time_font, time_height, time_offset, timeColor);
+  PUSH_SLOT(timeText, time_font_key, time_font, time_height, time_offset,
+            timeColor, false);
 
   // Lower primary
   if (widgetTextLP[0] != '\0') {
-    PUSH_SLOT(widgetTextLP, primary_font, primary_height, primary_offset,
-              primaryColor);
+    PUSH_SLOT(widgetTextLP, primary_font_key, primary_font, primary_height,
+              primary_offset, primaryColor, true);
   }
 
   // Lower secondary (bottommost)
   if (!s_quick_view_visible && widgetTextLS[0] != '\0') {
     PUSH_SLOT(widgetTextLS,
+              globalSettings.usePrimaryFontForAllWidgets ? primary_font_key
+                                                         : secondary_font_key,
               globalSettings.usePrimaryFontForAllWidgets ? primary_font
                                                           : secondary_font,
               globalSettings.usePrimaryFontForAllWidgets ? primary_height
                                                           : secondary_height,
               globalSettings.usePrimaryFontForAllWidgets ? primary_offset
                                                           : secondary_offset,
-              secondaryColor);
+              secondaryColor, true);
   }
 
 #undef PUSH_SLOT
 #undef MAX_SLOTS
 
-  // ---- Compute total height (with padding between each slot) ----
+  // ---- Auto-shrink overflowing widget slots by one font step ----
   int total_height = 0;
+  for (int i = 0; i < num_slots; i++) {
+    total_height += slots[i].height;
+    if (i < num_slots - 1) total_height += LINE_PADDING;
+  }
+  int y = (bounds.size.h - total_height) / 2;
+  for (int i = 0; i < num_slots; i++) {
+    int max_w = get_slot_max_width(bounds, y, slots[i].height);
+    maybe_shrink_slot_font(&slots[i], max_w);
+    y += slots[i].height + LINE_PADDING;
+  }
+
+  // ---- Recompute total height after any font step-down ----
+  total_height = 0;
   for (int i = 0; i < num_slots; i++) {
     total_height += slots[i].height;
     if (i < num_slots - 1) {
@@ -208,14 +297,18 @@ static void draw_center_text(Layer *layer, GContext *ctx) {
   }
 
   // ---- Vertically center the block ----
-  int y = (bounds.size.h - total_height) / 2;
+  y = (bounds.size.h - total_height) / 2;
 
   // ---- Draw each slot ----
   for (int i = 0; i < num_slots; i++) {
     SlotDescriptor *s = &slots[i];
+    int max_w = s->is_widget ? get_slot_max_width(bounds, y, s->height)
+                             : bounds.size.w;
+    int box_x = (bounds.size.w - max_w) / 2;
+    int box_h = s->is_widget ? (s->height + s->offset + 4) : s->height;
     graphics_context_set_text_color(ctx, s->color);
     graphics_draw_text(ctx, s->text, s->font,
-                       GRect(0, y - s->offset, bounds.size.w, s->height),
+                       GRect(box_x, y - s->offset, max_w, box_h),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
                        NULL);
     y += s->height + LINE_PADDING;

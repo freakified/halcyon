@@ -221,6 +221,9 @@ function formatSourceProperty(key, propName, instance, lang, now) {
     return '--';
   }
   var base = formatPluginProperty(props[propName]);
+  if (key === 'calendar/event' && (propName === 'starts_at' || propName === 'ends_at')) {
+    base = base.replace(/^0([1-9]:)/, '$1');
+  }
   if (key === 'calendar/event' && propName === 'starts_at') {
     var eventDate = getCalendarEventDate(instance);
     if (eventDate) {
