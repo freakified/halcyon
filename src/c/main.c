@@ -100,6 +100,26 @@ static bool update_widget_text(void) {
   return changed;
 }
 
+// Space at each side of a row that the ring covers, so that long text ends in
+// an ellipsis there instead of losing both its ends behind the ring
+static int get_row_inset(GRect bounds, int y, int height) {
+  int inset = EDGE_THICKNESS + 2;
+#if defined(PBL_ROUND)
+  // the circle is narrower the further the row is from the middle
+  int radius = bounds.size.w / 2 - inset;
+  int above = bounds.size.h / 2 - y;
+  int below = y + height - bounds.size.h / 2;
+  int distance = above > below ? above : below;
+  int half_width = radius;
+  while (half_width > 0 &&
+         half_width * half_width + distance * distance > radius * radius) {
+    half_width--;
+  }
+  inset = bounds.size.w / 2 - half_width;
+#endif
+  return inset;
+}
+
 static void draw_center_text(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
   bool useLargeFont = globalSettings.useLargeFonts;
@@ -214,8 +234,12 @@ static void draw_center_text(Layer *layer, GContext *ctx) {
   for (int i = 0; i < num_slots; i++) {
     SlotDescriptor *s = &slots[i];
     graphics_context_set_text_color(ctx, s->color);
+    // the time always fits, and must never be shortened
+    int inset =
+        s->text == timeText ? 0 : get_row_inset(bounds, y, s->height);
     graphics_draw_text(ctx, s->text, s->font,
-                       GRect(0, y - s->offset, bounds.size.w, s->height),
+                       GRect(inset, y - s->offset, bounds.size.w - 2 * inset,
+                             s->height),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
                        NULL);
     y += s->height + LINE_PADDING;

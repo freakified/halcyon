@@ -155,6 +155,10 @@ export const renderPreview = (
     '{hr}': '72',
     '{batt}': '85',
     '{alarm}': '7:00',
+    // Calendar (PKJS-side)
+    '{event}': '14:30 DENTIST',
+    '{event_title}': 'DENTIST',
+    '{event_time}': '14:30',
     // Solar / weather (PKJS-side)
     '{sunrise}': '6:42',
     '{sunset}': '18:18',

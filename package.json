@@ -115,15 +115,32 @@
       ]
     },
     "usesPermissions": [
-      "Location",
+      {
+        "name": "Location",
+        "reason": "To show sunrise, sunset and the weather where you are",
+        "required": true
+      },
       {
         "name": "Internet",
         "parameters": {
           "domains": [
             "api.open-meteo.com",
+            "geocoding-api.open-meteo.com",
             "halcyon.freakified.net"
           ]
-        }
+        },
+        "reason": "To get the weather, search for cities and open the settings page",
+        "required": true
+      },
+      {
+        "name": "Health",
+        "reason": "To show your steps, distance and heart rate",
+        "required": false
+      },
+      {
+        "name": "Calendar",
+        "reason": "To show your next event",
+        "required": false
       }
     ]
   },

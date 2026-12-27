@@ -49,6 +49,8 @@ export const WIDGETS = {
   DAY_NUMBER: '{t:DAY} {day_of_year}',
   WEEK_NUMBER: '{t:WEEK} {week_of_year}',
   YEAR: '{year}',
+  // Calendar
+  NEXT_EVENT: '{event}',
   // Solar
   NEXT_SOLAR: '{next_solar}',
   // Health
@@ -78,6 +80,8 @@ const WIDGET_TEMPLATES: WidgetOptionTemplate[] = [
   { value: WIDGETS.DAY_NUMBER, label: 'Day Number', category: 'Date & Time' },
   { value: WIDGETS.WEEK_NUMBER, label: 'Week Number', category: 'Date & Time' },
   { value: WIDGETS.YEAR, label: 'Year', category: 'Date & Time' },
+  // Calendar
+  { value: WIDGETS.NEXT_EVENT, label: 'Next Event', category: 'Calendar' },
   // Solar
   { value: WIDGETS.NEXT_SOLAR, label: 'Next sunrise/sunset', category: 'Solar' },
   // Health
@@ -118,6 +122,9 @@ export const WIDGET_TOKENS: WidgetToken[] = [
   { token: '{year_short}', label: 'Year (2-Digit)', category: 'Date & Time' },
   { token: '{day_of_year}', label: 'Day No.', category: 'Date & Time' },
   { token: '{week_of_year}', label: 'Week No.', category: 'Date & Time' },
+  { token: '{event}', label: 'Next Event', category: 'Calendar' },
+  { token: '{event_title}', label: 'Event Title', category: 'Calendar' },
+  { token: '{event_time}', label: 'Event Time', category: 'Calendar' },
   { token: '{sunrise}', label: 'Sunrise', category: 'Solar' },
   { token: '{sunset}', label: 'Sunset', category: 'Solar' },
   { token: '{next_solar}', label: 'Next sunrise/sunset', category: 'Solar' },

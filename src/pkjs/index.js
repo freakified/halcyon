@@ -4,6 +4,7 @@ var configLocalUri = 'http://192.168.11.9:3000/index.html';
 
 var SunCalc = require('./suncalc');
 var Weather = require('./weather');
+var Calendar = require('./calendar');
 var Languages = require('./languages');
 var Timezone = require('./timezone');
 var LegacyCities = require('./legacy_cities');
@@ -15,6 +16,7 @@ var cachedSettings = null;
 
 var TIME_FORMAT_STORAGE_KEY = 'halcyonIs24h';
 var ALT_LABEL_MAX_LENGTH = 6;
+var WIDGET_MAX_BYTES = 47; // WIDGET_TEXT_LEN in widgets.h, less the terminator
 
 // Settings only used by the phone; never sent to the watch.
 var PHONE_ONLY_SETTING_KEYS = [
@@ -66,6 +68,8 @@ var WEATHER_WIDGET_TOKENS = [
   '{wind_unit}', '{wind_dir}'
 ];
 
+var EVENT_WIDGET_TOKENS = ['{event}', '{event_title}', '{event_time}'];
+
 function getDefaultWidgets() {
   var defaults = {};
   Object.keys(DEFAULT_WIDGETS).forEach(function (key) {
@@ -80,7 +84,7 @@ function getDefaultWidgets() {
   return defaults;
 }
 
-function settingsUseWeather(settings) {
+function settingsUseTokens(settings, tokens) {
   var defaultWidgets = getDefaultWidgets();
   settings = settings || {};
 
@@ -91,7 +95,7 @@ function settingsUseWeather(settings) {
     }
     if (!fmt) return false;
 
-    return WEATHER_WIDGET_TOKENS.some(function (token) {
+    return tokens.some(function (token) {
       return fmt.indexOf(token) !== -1;
     });
   });
@@ -133,6 +137,60 @@ function getNextSolarEvent(solar, use24h, labels) {
     time: time,
     text: label + ' ' + time
   };
+}
+
+// ---- Calendar events ----
+
+function utf8Length(text) {
+  return unescape(encodeURIComponent(text)).length;
+}
+
+// Shortens text to a number of UTF-8 bytes, never in the middle of a character
+function fitBytes(text, maxBytes) {
+  // drop half an emoji, which encodeURIComponent would throw on
+  var chars = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\uD800-\uDFFF]/g) || [];
+  if (utf8Length(chars.join('')) <= maxBytes) return chars.join('');
+
+  var result = '';
+  var bytes = 3; // the ellipsis
+  for (var i = 0; i < chars.length; i++) {
+    bytes += utf8Length(chars[i]);
+    if (bytes > maxBytes) break;
+    result += chars[i];
+  }
+  return result ? result.trim() + '\u2026' : '';
+}
+
+// Runs after all other tokens, so the title can get the room that is left.
+// Empty when nothing is coming up; dashes when the calendar can't be read.
+function applyEventTokens(formatStr, use24h) {
+  if (!EVENT_WIDGET_TOKENS.some(function (token) { return formatStr.indexOf(token) !== -1; })) {
+    return formatStr;
+  }
+
+  var event = Calendar.getNextEvent();
+  var missing = Calendar.isAvailable() ? '' : '--';
+  var time = missing;
+  if (event) {
+    var start = new Date(event.start);
+    time = formatMinutes(start.getHours() * 60 + start.getMinutes(), use24h);
+  }
+
+  var result = formatStr
+    .replace('{event}', event ? '{event_time} {event_title}' : missing)
+    .split('{event_time}').join(time);
+  var parts = result.split('{event_title}');
+  var room = Math.floor((WIDGET_MAX_BYTES - utf8Length(parts.join(''))) / (parts.length - 1 || 1));
+
+  return parts.join(event ? fitBytes(event.title, room) : missing).trim();
+}
+
+function updateCalendar() {
+  if (settingsUseTokens(cachedSettings, EVENT_WIDGET_TOKENS)) {
+    Calendar.start(sendDataToWatch);
+  } else {
+    Calendar.stop();
+  }
 }
 
 // ---- Alternate time zones ----
@@ -274,7 +332,7 @@ function sendDataToWatch() {
     if (fmt !== undefined && fmt !== null) {
       // Apply JS tokens; C tokens pass through untouched
       var processed = applyJsTokens(fmt, weather, cachedSolar, isImperial, use24h, lang);
-      msg[key] = processed;
+      msg[key] = applyEventTokens(processed, use24h);
     }
   });
 
@@ -362,7 +420,7 @@ function locationSuccess(pos) {
   // Send to watch immediately (even before weather)
   sendDataToWatch();
 
-  if (!settingsUseWeather(cachedSettings)) {
+  if (!settingsUseTokens(cachedSettings, WEATHER_WIDGET_TOKENS)) {
     console.log('No weather widgets configured; skipping weather fetch');
     resetBackoff();
     return;
@@ -436,6 +494,8 @@ Pebble.addEventListener('ready', function (e) {
     console.log('Migrated alternate time zone settings');
     localStorage.setItem('halcyonSettings', JSON.stringify(cachedSettings));
   }
+
+  updateCalendar();
 
   // If we have cached data, send it immediately so the watch has something
   // (uses defaults if no settings configured yet)
@@ -585,6 +645,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
     function () { console.log('Config sent successfully!'); },
     function (e) { console.log('Error sending config: ' + JSON.stringify(e)); }
   );
+
+  updateCalendar();
 
   // Now apply Pass 1 to widget strings and send them with current weather/solar data
   sendDataToWatch();
