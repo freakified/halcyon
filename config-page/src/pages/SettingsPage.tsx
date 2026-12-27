@@ -13,6 +13,8 @@ import {
   DonationLink,
   AltTimezoneSection,
   LocationSection,
+  PermissionBanners,
+  PermissionBannerItem,
   Icon,
   ICONS,
 } from '../components';
@@ -24,11 +26,26 @@ import {
   ALT_TIMEZONE2_WIDGET_IDS,
   WEATHER_WIDGET_IDS,
   containsWidgets,
+  getPendingPluginPermissions,
+  getWidgetOptions,
 } from '../data/widgetTypes';
 
+const formatWidgetList = (labels: string[]): string => {
+  if (labels.length <= 1) return labels[0] || 'this widget';
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`;
+};
+
 export const SettingsPage: React.FC = () => {
-  const { settings, updateSetting } = useConfig();
+  const { settings, updateSetting, plugins, pluginPermissions, appPermissions } = useConfig();
   const capabilities = useCapabilities();
+  const useGps = !!settings.SETTING_USE_GPS_LOCATION;
+  const locationPerm = appPermissions.Location;
+  const showLocationPermissionWarning =
+    useGps && (locationPerm === 'prompt' || locationPerm === 'denied');
+  const weatherInternetPerm = appPermissions['Internet/api.open-meteo.com'];
+  const showWeatherPermissionWarning =
+    weatherInternetPerm === 'prompt' || weatherInternetPerm === 'denied';
   const widgetValues = [
     settings.SETTING_WIDGET_UPPER_SECONDARY,
     settings.SETTING_WIDGET_UPPER_PRIMARY,
@@ -38,6 +55,67 @@ export const SettingsPage: React.FC = () => {
   const altWidgetSelected = containsWidgets(widgetValues, ALT_TIMEZONE_WIDGET_IDS);
   const alt2WidgetSelected = containsWidgets(widgetValues, ALT_TIMEZONE2_WIDGET_IDS);
   const weatherWidgetSelected = containsWidgets(widgetValues, WEATHER_WIDGET_IDS);
+
+  const pendingPluginPermissions = React.useMemo(() => {
+    if (plugins.length === 0) return [];
+    const lang = Number(settings.SETTING_LANGUAGE) || 0;
+    const isImperial = Number(settings.SETTING_TEMP_UNIT) === 1;
+    const altLabel = String(settings.SETTING_ALT_LABEL || 'TYO');
+    const altLabel2 = String(settings.SETTING_ALT_LABEL2 || 'UTC');
+    const options = getWidgetOptions(lang, capabilities, isImperial, altLabel, altLabel2, plugins);
+    const activeSlots = [
+      { slotLabel: 'Upper text 2', value: String(settings.SETTING_WIDGET_UPPER_SECONDARY ?? '') },
+      { slotLabel: 'Upper text 1', value: String(settings.SETTING_WIDGET_UPPER_PRIMARY ?? '') },
+      { slotLabel: 'Lower text 1', value: String(settings.SETTING_WIDGET_LOWER_PRIMARY ?? '') },
+      { slotLabel: 'Lower text 2', value: String(settings.SETTING_WIDGET_LOWER_SECONDARY ?? '') },
+    ];
+    return getPendingPluginPermissions(activeSlots, plugins, pluginPermissions, options);
+  }, [
+    capabilities,
+    pluginPermissions,
+    plugins,
+    settings.SETTING_ALT_LABEL,
+    settings.SETTING_ALT_LABEL2,
+    settings.SETTING_LANGUAGE,
+    settings.SETTING_TEMP_UNIT,
+    settings.SETTING_WIDGET_LOWER_PRIMARY,
+    settings.SETTING_WIDGET_LOWER_SECONDARY,
+    settings.SETTING_WIDGET_UPPER_PRIMARY,
+    settings.SETTING_WIDGET_UPPER_SECONDARY,
+  ]);
+
+  const permissionBanners = React.useMemo<PermissionBannerItem[]>(() => {
+    const items: PermissionBannerItem[] = [];
+    if (showLocationPermissionWarning) {
+      items.push({
+        key: 'location',
+        message: weatherWidgetSelected
+          ? 'Location required for weather and sunrise/sunset times'
+          : 'Location required for sunrise and sunset times',
+        targetSectionId: 'section-location',
+      });
+    }
+    if (weatherWidgetSelected && showWeatherPermissionWarning) {
+      items.push({
+        key: 'weather-internet',
+        message: 'Internet permission required for weather forecasts',
+        targetSectionId: 'section-weather',
+      });
+    }
+    for (const item of pendingPluginPermissions) {
+      items.push({
+        key: `plugin-${item.sourceKey}`,
+        message: `${item.pluginName} permission required for ${formatWidgetList(item.widgetLabels)}`,
+        targetSectionId: 'section-widgets',
+      });
+    }
+    return items;
+  }, [
+    pendingPluginPermissions,
+    showLocationPermissionWarning,
+    showWeatherPermissionWarning,
+    weatherWidgetSelected,
+  ]);
 
   const activeThemes = React.useMemo(() => DAY_COLOR_THEMES.presets(capabilities), [capabilities]);
 
@@ -63,6 +141,8 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <Page>
+      <PermissionBanners items={permissionBanners} />
+
       <Section title="Theme">
         <ThemePicker
           messageKey="SETTING_THEME"
@@ -211,7 +291,7 @@ export const SettingsPage: React.FC = () => {
         )}
       </Section>
 
-      <Section title="Widgets">
+      <Section id="section-widgets" title="Widgets">
         <ThemePicker
           messageKey="SETTING_WIDGET_THEME"
           themes={widgetThemes}
@@ -263,7 +343,27 @@ export const SettingsPage: React.FC = () => {
       <LocationSection />
 
       {weatherWidgetSelected && (
-        <Section title="Weather">
+        <Section id="section-weather" title="Weather">
+          {showWeatherPermissionWarning && (
+            <div className="halite-section-warnings" role="status" aria-live="polite">
+              <div className="halite-permission-notice">
+                <span className="halite-permission-notice-icon" aria-hidden="true">
+                  <Icon path={ICONS.SHIELD} />
+                </span>
+                <div className="halite-permission-notice-content">
+                  <strong>Internet access permission is off.</strong>
+                  <span>
+                    Tap the{' '}
+                    <span className="halite-inline-icon" aria-label="shield icon">
+                      <Icon path={ICONS.SHIELD} />
+                    </span>{' '}
+                    at the top of the screen to enable access to api.open-meteo.com in order to
+                    fetch weather data.
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
           <Select
             label="Weather Units"
             messageKey="SETTING_TEMP_UNIT"

@@ -674,18 +674,78 @@ function applyConfigSettings(configData, onDone) {
   }
 }
 
+var APP_PERMISSION_NAMES = [
+  'Location',
+  'Internet/api.open-meteo.com',
+  'Internet/geocoding-api.open-meteo.com'
+];
+
+var lastAppPermissions = null;
+
+function queryAppPermissions() {
+  return Promise.all(APP_PERMISSION_NAMES.map(function (name) {
+    return Plugins.queryPermission(name).then(function (state) {
+      return { name: name, state: state };
+    });
+  })).then(function (results) {
+    var out = {};
+    for (var i = 0; i < results.length; i++) {
+      out[results[i].name] = results[i].state;
+    }
+    return out;
+  });
+}
+
+function handlePermissionChanges(nextPerms) {
+  if (lastAppPermissions) {
+    var locationGranted =
+      lastAppPermissions.Location !== 'granted' && nextPerms.Location === 'granted';
+    var weatherGranted =
+      lastAppPermissions['Internet/api.open-meteo.com'] !== 'granted' &&
+      nextPerms['Internet/api.open-meteo.com'] === 'granted';
+    if (locationGranted || weatherGranted) {
+      console.log('Permission granted; refreshing location/weather');
+      resetBackoff();
+      getLocation();
+    }
+  }
+  lastAppPermissions = nextPerms;
+}
+
 Pebble.addEventListener('configmessage', function (e) {
   var msg = e && e.data ? e.data : {};
-  console.log('Received configmessage: ' + JSON.stringify(msg.type));
+  if (msg.type !== 'getPermissions') {
+    console.log('Received configmessage: ' + JSON.stringify(msg.type));
+  }
 
   if (msg.type === 'getState') {
     var plugins = Plugins.enumeratePlugins();
-    Plugins.queryPermissions(plugins).then(function (pluginPermissions) {
+    Promise.all([
+      Plugins.queryPermissions(plugins),
+      queryAppPermissions()
+    ]).then(function (results) {
+      lastAppPermissions = results[1];
       e.respond({
         watchInfo: getSafeWatchInfo(),
         settings: getPersistedSettings(),
         plugins: plugins,
-        pluginPermissions: pluginPermissions
+        pluginPermissions: results[0],
+        appPermissions: results[1]
+      });
+    });
+    return;
+  }
+
+  if (msg.type === 'getPermissions') {
+    var currentPlugins = Plugins.enumeratePlugins();
+    Promise.all([
+      Plugins.queryPermissions(currentPlugins),
+      queryAppPermissions()
+    ]).then(function (results) {
+      handlePermissionChanges(results[1]);
+      e.respond({
+        pluginPermissions: results[0],
+        appPermissions: results[1]
       });
     });
     return;

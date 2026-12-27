@@ -327,5 +327,6 @@ module.exports = {
   syncSubscriptions: syncSubscriptions,
   substituteTokens: substituteTokens,
   enumeratePlugins: enumeratePlugins,
+  queryPermission: querySinglePermission,
   queryPermissions: queryPermissions
 };

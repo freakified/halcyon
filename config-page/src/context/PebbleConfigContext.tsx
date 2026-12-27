@@ -9,6 +9,7 @@ import { loadSavedThemes } from '../hooks/useSavedThemes';
 import {
   isPebbleBridgeAvailable,
   PkjsAckResponse,
+  PkjsPermissionsResponse,
   PkjsStateResponse,
   PluginSummary,
   sendToPkjs
@@ -20,6 +21,7 @@ interface ConfigContextType {
   settings: Settings;
   plugins: PluginSummary[];
   pluginPermissions: Record<string, string>;
+  appPermissions: Record<string, string>;
   updateSetting: (key: string, value: unknown) => void;
   updateSettings: (partial: Record<string, unknown>) => void;
   isHydrating: boolean;
@@ -34,7 +36,18 @@ interface WatchInfoContextType {
 }
 
 const LIVE_SYNC_DEBOUNCE_MS = 200;
+const PERMISSION_POLL_INTERVAL_MS = 1500;
 const IS_DEV = import.meta.env.DEV;
+
+const recordsEqual = (a: Record<string, string>, b: Record<string, string>): boolean => {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+};
 
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 const WatchInfoContext = createContext<WatchInfoContextType | undefined>(undefined);
@@ -97,6 +110,7 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [isRetrying, setIsRetrying] = useState(false);
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [pluginPermissions, setPluginPermissions] = useState<Record<string, string>>({});
+  const [appPermissions, setAppPermissions] = useState<Record<string, string>>({});
 
   const [settings, setSettings] = useState<Settings>(() => {
     const initialCapabilities = evaluateCapabilities(parseWatchInfo());
@@ -154,6 +168,11 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setPluginPermissions(
         state.pluginPermissions && typeof state.pluginPermissions === 'object'
           ? state.pluginPermissions
+          : {}
+      );
+      setAppPermissions(
+        state.appPermissions && typeof state.appPermissions === 'object'
+          ? state.appPermissions
           : {}
       );
       setSettings(applyThemeSelections(merged, resolvedCapabilities));
@@ -222,6 +241,55 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [isDevWithoutBridge, loadInitialState]);
 
+  // Keep permission state in sync while the config page is open
+  useEffect(() => {
+    if (isDevWithoutBridge || isHydrating || connectionError === 'load') return;
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const refreshPermissions = async () => {
+      if (cancelled || inFlight || document.hidden || !isPebbleBridgeAvailable()) return;
+      inFlight = true;
+      try {
+        const res = await sendToPkjs<PkjsPermissionsResponse>({ type: 'getPermissions' });
+        if (cancelled || !res || res.error) return;
+        if (res.appPermissions && typeof res.appPermissions === 'object') {
+          const next = res.appPermissions;
+          setAppPermissions((prev) => (recordsEqual(prev, next) ? prev : next));
+        }
+        if (res.pluginPermissions && typeof res.pluginPermissions === 'object') {
+          const next = res.pluginPermissions;
+          setPluginPermissions((prev) => (recordsEqual(prev, next) ? prev : next));
+        }
+      } catch {
+        // Ignore transient polling failures
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (!document.hidden) {
+        void refreshPermissions();
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void refreshPermissions();
+    }, PERMISSION_POLL_INTERVAL_MS);
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [connectionError, isDevWithoutBridge, isHydrating]);
+
   const updateSetting = (key: string, value: unknown) => {
     setSettings((prev) => {
       const next = { ...prev, [key]: value };
@@ -266,6 +334,7 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
           settings,
           plugins,
           pluginPermissions,
+          appPermissions,
           updateSetting,
           updateSettings,
           isHydrating,

@@ -49,6 +49,13 @@ export interface PkjsStateResponse {
   settings?: Record<string, unknown>;
   plugins?: PluginSummary[];
   pluginPermissions?: Record<string, string>;
+  appPermissions?: Record<string, string>;
+  error?: string;
+}
+
+export interface PkjsPermissionsResponse {
+  pluginPermissions?: Record<string, string>;
+  appPermissions?: Record<string, string>;
   error?: string;
 }
 
