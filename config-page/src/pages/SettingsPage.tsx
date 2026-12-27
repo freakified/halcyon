@@ -62,7 +62,7 @@ export const SettingsPage: React.FC = () => {
     savedWidgetThemes.savedThemes.find((t) => t.id === settings.SETTING_WIDGET_THEME);
 
   return (
-    <Page title="Halcyon Settings">
+    <Page>
       <Section title="Theme">
         <ThemePicker
           messageKey="SETTING_THEME"
@@ -377,6 +377,12 @@ export const SettingsPage: React.FC = () => {
           ]}
         />
       </Section>
+      <p className="halite-sync-note">
+        <span className="halite-sync-note-icon" aria-hidden="true">
+          <Icon path={ICONS.INFO} />
+        </span>
+        <span>Settings are automatically synced to your Pebble.</span>
+      </p>
       <DonationLink />
     </Page>
   );

@@ -14,7 +14,7 @@ import {
   sendToPkjs
 } from '../utils/pebbleBridge';
 
-export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+export type ConnectionError = 'load' | 'sync' | null;
 
 interface ConfigContextType {
   settings: Settings;
@@ -22,10 +22,10 @@ interface ConfigContextType {
   pluginPermissions: Record<string, string>;
   updateSetting: (key: string, value: unknown) => void;
   updateSettings: (partial: Record<string, unknown>) => void;
-  resetToDefaults: () => void;
-  save: () => void;
-  isLiveSync: boolean;
-  syncStatus: SyncStatus;
+  isHydrating: boolean;
+  connectionError: ConnectionError;
+  isRetrying: boolean;
+  retryConnection: () => void;
 }
 
 interface WatchInfoContextType {
@@ -34,6 +34,7 @@ interface WatchInfoContextType {
 }
 
 const LIVE_SYNC_DEBOUNCE_MS = 200;
+const IS_DEV = import.meta.env.DEV;
 
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 const WatchInfoContext = createContext<WatchInfoContextType | undefined>(undefined);
@@ -86,10 +87,14 @@ const stripThemeSelections = (s: Settings): Record<string, unknown> => {
 };
 
 export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const isLiveSync = useMemo(() => isPebbleBridgeAvailable(), []);
+  const hasBridgeOnMount = useMemo(() => isPebbleBridgeAvailable(), []);
+  const isDevWithoutBridge = IS_DEV && !hasBridgeOnMount;
+
   const [watchInfo, setWatchInfo] = useState<WatchInfo | null>(() => parseWatchInfo());
   const capabilities = useMemo(() => evaluateCapabilities(watchInfo), [watchInfo]);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [isHydrating, setIsHydrating] = useState<boolean>(() => !isDevWithoutBridge);
+  const [connectionError, setConnectionError] = useState<ConnectionError>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [pluginPermissions, setPluginPermissions] = useState<Record<string, string>>({});
 
@@ -106,34 +111,91 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return applyThemeSelections(loaded, initialCapabilities);
   });
 
+  const settingsRef = useRef<Settings>(settings);
+  settingsRef.current = settings;
+
   const syncTimerRef = useRef<number | null>(null);
   const pendingSettingsRef = useRef<Settings | null>(null);
   const latestSyncIdRef = useRef(0);
+  const latestLoadIdRef = useRef(0);
+
+  const loadInitialState = useCallback(async () => {
+    if (!isPebbleBridgeAvailable()) {
+      if (IS_DEV) {
+        setIsHydrating(false);
+        setConnectionError(null);
+      } else {
+        setIsHydrating(false);
+        setConnectionError('load');
+      }
+      return;
+    }
+
+    const loadId = ++latestLoadIdRef.current;
+    try {
+      const state = await sendToPkjs<PkjsStateResponse>({ type: 'getState' });
+      if (latestLoadIdRef.current !== loadId) return;
+      if (!state || state.error) {
+        console.warn('Failed to load initial state from PKJS:', state?.error);
+        setConnectionError('load');
+        setIsHydrating(false);
+        return;
+      }
+
+      const resolvedWatchInfo = state.watchInfo ?? null;
+      const resolvedCapabilities = evaluateCapabilities(resolvedWatchInfo);
+      const persisted = state.settings && typeof state.settings === 'object' ? state.settings : {};
+      const merged: Settings = {
+        ...getDefaultSettings(resolvedCapabilities),
+        ...migrateLegacyCities(persisted)
+      };
+      setWatchInfo(resolvedWatchInfo);
+      setPlugins(Array.isArray(state.plugins) ? state.plugins : []);
+      setPluginPermissions(
+        state.pluginPermissions && typeof state.pluginPermissions === 'object'
+          ? state.pluginPermissions
+          : {}
+      );
+      setSettings(applyThemeSelections(merged, resolvedCapabilities));
+      setConnectionError(null);
+      setIsHydrating(false);
+    } catch (err) {
+      console.warn('Failed to load initial state from PKJS:', err);
+      if (latestLoadIdRef.current === loadId) {
+        setConnectionError('load');
+        setIsHydrating(false);
+      }
+    }
+  }, []);
 
   const pushSettingsNow = useCallback(async (nextSettings: Settings) => {
-    if (!isLiveSync) return;
+    if (!isPebbleBridgeAvailable()) {
+      if (!IS_DEV) {
+        setConnectionError('sync');
+      }
+      return;
+    }
+
     const syncId = ++latestSyncIdRef.current;
-    setSyncStatus('syncing');
     try {
       const res = await sendToPkjs<PkjsAckResponse>({
         type: 'updateSettings',
         settings: stripThemeSelections(nextSettings)
       });
       if (latestSyncIdRef.current === syncId) {
-        setSyncStatus(res?.error ? 'error' : 'synced');
+        setConnectionError(res?.error ? 'sync' : null);
       }
     } catch (err) {
       console.warn('Failed to push settings to PKJS:', err);
       if (latestSyncIdRef.current === syncId) {
-        setSyncStatus('error');
+        setConnectionError('sync');
       }
     }
-  }, [isLiveSync]);
+  }, []);
 
   const scheduleLiveSync = useCallback((nextSettings: Settings) => {
-    if (!isLiveSync) return;
+    if (IS_DEV && !isPebbleBridgeAvailable()) return;
     pendingSettingsRef.current = nextSettings;
-    setSyncStatus('syncing');
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current);
     }
@@ -145,44 +207,20 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
         void pushSettingsNow(toSend);
       }
     }, LIVE_SYNC_DEBOUNCE_MS);
-  }, [isLiveSync, pushSettingsNow]);
+  }, [pushSettingsNow]);
 
-  // Hydrate initial watchInfo and persisted settings from PKJS when running in the Pebble 2.0 WebView
+  // Hydrate initial watchInfo and persisted settings from PKJS on mount
   useEffect(() => {
-    if (!isLiveSync) return;
-    let cancelled = false;
-
-    sendToPkjs<PkjsStateResponse>({ type: 'getState' })
-      .then((state) => {
-        if (cancelled || !state || state.error) return;
-        const resolvedWatchInfo = state.watchInfo ?? null;
-        const resolvedCapabilities = evaluateCapabilities(resolvedWatchInfo);
-        const persisted = state.settings && typeof state.settings === 'object' ? state.settings : {};
-        const merged: Settings = {
-          ...getDefaultSettings(resolvedCapabilities),
-          ...migrateLegacyCities(persisted)
-        };
-        setWatchInfo(resolvedWatchInfo);
-        setPlugins(Array.isArray(state.plugins) ? state.plugins : []);
-        setPluginPermissions(
-          state.pluginPermissions && typeof state.pluginPermissions === 'object'
-            ? state.pluginPermissions
-            : {}
-        );
-        setSettings(applyThemeSelections(merged, resolvedCapabilities));
-        setSyncStatus('synced');
-      })
-      .catch((err) => {
-        console.warn('Failed to load initial state from PKJS:', err);
-      });
+    if (isDevWithoutBridge) return;
+    void loadInitialState();
 
     return () => {
-      cancelled = true;
+      latestLoadIdRef.current++;
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
       }
     };
-  }, [isLiveSync]);
+  }, [isDevWithoutBridge, loadInitialState]);
 
   const updateSetting = (key: string, value: unknown) => {
     setSettings((prev) => {
@@ -200,31 +238,42 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   };
 
-  const resetToDefaults = () => {
-    const next = applyThemeSelections(getDefaultSettings(capabilities), capabilities);
-    setSettings(next);
-    scheduleLiveSync(next);
-  };
+  const retryConnection = useCallback(() => {
+    setIsRetrying(true);
+    void (async () => {
+      try {
+        if (connectionError === 'load') {
+          await loadInitialState();
+          return;
+        }
 
-  const save = () => {
-    if (isLiveSync) {
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
+        if (syncTimerRef.current !== null) {
+          window.clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = null;
+        }
+        pendingSettingsRef.current = null;
+        await pushSettingsNow(settingsRef.current);
+      } finally {
+        setIsRetrying(false);
       }
-      pendingSettingsRef.current = null;
-      void pushSettingsNow(settings);
-      return;
-    }
-
-    const params = new URLSearchParams(window.location.search);
-    const returnTo = params.get('return_to') || 'pebblejs://close#';
-    window.location.href = returnTo + encodeURIComponent(JSON.stringify(stripThemeSelections(settings)));
-  };
+    })();
+  }, [connectionError, loadInitialState, pushSettingsNow]);
 
   return (
     <WatchInfoContext.Provider value={{ watchInfo, capabilities }}>
-      <ConfigContext.Provider value={{ settings, plugins, pluginPermissions, updateSetting, updateSettings, resetToDefaults, save, isLiveSync, syncStatus }}>
+      <ConfigContext.Provider
+        value={{
+          settings,
+          plugins,
+          pluginPermissions,
+          updateSetting,
+          updateSettings,
+          isHydrating,
+          connectionError,
+          isRetrying,
+          retryConnection
+        }}
+      >
         {children}
       </ConfigContext.Provider>
     </WatchInfoContext.Provider>

@@ -81,30 +81,114 @@ button {
   padding-block-end: 16px;
 }
 
-.halite-header {
-  background-color: var(--bg-surface-elevated);
-  color: var(--text-main);
-  padding: 0.75rem 1rem;
-  margin-bottom: 1rem;
-  display: flex;
-  justify-content: space-between;
+.halite-page--error {
+  justify-content: center;
   align-items: center;
+  padding: 1.5rem;
+}
+
+.halite-error-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1rem;
+  background-color: var(--bg-surface-elevated);
+  padding: 2rem 1.5rem;
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  width: 100%;
+  max-width: 360px;
+}
+
+.halite-error-icon {
+  display: inline-flex;
+  color: #e74c3c;
+}
+
+.halite-error-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+.halite-error-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.halite-retry-button {
+  background-color: var(--halite-orange);
+  color: white;
+  border: none;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  border-radius: 8px;
+  transition:
+    background-color 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.halite-retry-button:active:not(:disabled) {
+  background-color: var(--halite-orange-active);
+}
+
+.halite-retry-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.halite-error-banner {
   position: sticky;
   top: 0;
   z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  background-color: #c0392b;
+  color: #fff;
   box-shadow: var(--shadow-sm);
 }
 
-.halite-header h1 {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-
-.halite-header-actions {
+.halite-error-banner-message {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.halite-error-banner-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.halite-error-banner-retry {
+  flex-shrink: 0;
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  padding: 0.45rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: 6px;
+  transition:
+    background-color 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.halite-error-banner-retry:active:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.32);
+}
+
+.halite-error-banner-retry:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .halite-content {
@@ -174,75 +258,6 @@ button {
   color: var(--text-muted);
   font-weight: 400;
   line-height: 1.4;
-}
-
-.halite-save-button {
-  background-color: var(--halite-orange);
-  color: white;
-  border: none;
-  padding: 0.8rem 1.25rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  border-radius: 8px;
-  transition:
-    background-color 0.2s ease,
-    transform 0.1s ease;
-}
-
-.halite-save-button:active {
-  background-color: var(--halite-orange-active);
-}
-
-.halite-sync-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  background-color: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border-strong);
-  padding: 0.55rem 0.85rem;
-  font-size: 0.85rem;
-  font-weight: 500;
-  border-radius: 8px;
-}
-
-.halite-sync-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background-color: #2ecc71;
-}
-
-.halite-sync-badge--syncing .halite-sync-dot {
-  background-color: var(--halite-orange);
-}
-
-.halite-sync-badge--error {
-  color: #e74c3c;
-  border-color: #e74c3c;
-}
-
-.halite-sync-badge--error .halite-sync-dot {
-  background-color: #e74c3c;
-}
-
-.halite-reset-button {
-  background-color: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border-strong);
-  padding: 0.8rem 1rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  border-radius: 8px;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.1s ease;
-}
-
-.halite-reset-button:active {
-  background-color: var(--bg-surface-hover);
-  color: var(--text-main);
 }
 
 .halite-donation {
@@ -1371,4 +1386,29 @@ input[type='checkbox'] {
 .halite-info-content,
 .halite-info-text-content {
   flex: 1;
+}
+
+.halite-sync-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.halite-sync-note-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.halite-sync-note-icon svg {
+  width: 16px;
+  height: 16px;
 }

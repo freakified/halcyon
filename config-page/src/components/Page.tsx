@@ -1,52 +1,58 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useConfig } from '../context/PebbleConfigContext';
-import { ConfirmModal } from './ConfirmModal';
+import { Icon, ICONS } from './Icon';
 
-export const Page: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
-  const { resetToDefaults, save, isLiveSync, syncStatus } = useConfig();
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+export const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isHydrating, connectionError, isRetrying, retryConnection } = useConfig();
 
-  const handleReset = () => {
-    setIsConfirmOpen(true);
-  };
+  if (isHydrating) {
+    return <div className="halite-page" />;
+  }
 
-  const syncLabel =
-    syncStatus === 'syncing' ? 'Syncing…' :
-    syncStatus === 'error' ? 'Retry sync' :
-    'Live';
+  if (connectionError === 'load') {
+    return (
+      <div className="halite-page halite-page--error">
+        <div className="halite-error-screen" role="alert">
+          <span className="halite-error-icon" aria-hidden="true">
+            <Icon path={ICONS.ERROR} />
+          </span>
+          <p className="halite-error-title">Unable to connect to Pebble</p>
+          <button
+            type="button"
+            className="halite-retry-button"
+            onClick={retryConnection}
+            disabled={isRetrying}
+          >
+            {isRetrying ? 'Trying…' : 'Try again'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="halite-page">
-      <header className="halite-header">
-        <h1>{title}</h1>
-        <div className="halite-header-actions">
-          <button className="halite-reset-button" onClick={handleReset}>RESET</button>
-          {isLiveSync ? (
-            <button
-              type="button"
-              className={`halite-sync-badge halite-sync-badge--${syncStatus}`}
-              onClick={save}
-              title="Settings sync to your watch automatically"
-            >
-              <span className="halite-sync-dot" aria-hidden="true" />
-              {syncLabel}
-            </button>
-          ) : (
-            <button className="halite-save-button" onClick={save}>SAVE</button>
-          )}
+      {connectionError === 'sync' && (
+        <div className="halite-error-banner" role="alert">
+          <div className="halite-error-banner-message">
+            <span className="halite-error-banner-icon" aria-hidden="true">
+              <Icon path={ICONS.ERROR} />
+            </span>
+            <span>Unable to connect to Pebble</span>
+          </div>
+          <button
+            type="button"
+            className="halite-error-banner-retry"
+            onClick={retryConnection}
+            disabled={isRetrying}
+          >
+            {isRetrying ? 'Trying…' : 'Try again'}
+          </button>
         </div>
-      </header>
+      )}
       <main className="halite-content">
         {children}
       </main>
-      <ConfirmModal
-        isOpen={isConfirmOpen}
-        onOpenChange={setIsConfirmOpen}
-        onConfirm={resetToDefaults}
-        title="Reset Settings"
-        description="Reset all settings to their defaults? This will not affect saved custom themes."
-        confirmLabel="Reset to defaults"
-      />
     </div>
   );
 };

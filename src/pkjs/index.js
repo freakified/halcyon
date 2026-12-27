@@ -287,7 +287,7 @@ function truncateUtf8Bytes(str, maxBytes) {
 
 // ---- Build and send all data to watch ----
 
-function sendDataToWatch() {
+function sendDataToWatch(onSuccess, onError) {
   var settings = cachedSettings;
   if (!settings) {
     console.log('No settings cached yet, using defaults');
@@ -338,10 +338,21 @@ function sendDataToWatch() {
 
   console.log('Sending to watch: ' + JSON.stringify(msg));
 
-  Pebble.sendAppMessage(msg,
-    function () { console.log('Data sent to watch successfully'); },
-    function (e) { console.log('Error sending data to watch: ' + JSON.stringify(e)); }
-  );
+  try {
+    Pebble.sendAppMessage(msg,
+      function () {
+        console.log('Data sent to watch successfully');
+        if (typeof onSuccess === 'function') onSuccess();
+      },
+      function (e) {
+        console.log('Error sending data to watch: ' + JSON.stringify(e));
+        if (typeof onError === 'function') onError(e);
+      }
+    );
+  } catch (e) {
+    console.log('Exception sending data to watch: ' + e);
+    if (typeof onError === 'function') onError(e);
+  }
 }
 
 // ---- Location + weather fetch ----
@@ -543,8 +554,11 @@ function getPersistedSettings() {
   }
 }
 
-function applyConfigSettings(configData) {
-  if (!configData || typeof configData !== 'object') return;
+function applyConfigSettings(configData, onDone) {
+  if (!configData || typeof configData !== 'object') {
+    if (typeof onDone === 'function') onDone(null);
+    return;
+  }
 
   if (configData.return_to) {
     delete configData.return_to;
@@ -609,26 +623,54 @@ function applyConfigSettings(configData) {
     }
   });
 
-  console.log('Sending non-widget config to Pebble: ' + JSON.stringify(dict));
-
-  Pebble.sendAppMessage(dict,
-    function () { console.log('Config sent successfully!'); },
-    function (e) { console.log('Error sending config: ' + JSON.stringify(e)); }
-  );
-
   // Reconcile plugin subscriptions before sending widget strings
   syncPluginSubscriptions(configData);
 
-  // Now apply Pass 1 to widget strings and send them with current weather/solar data
-  sendDataToWatch();
+  var finish = function (err) {
+    // Weather from the old location is no longer valid; refetch for the new one.
+    if (locationChanged) {
+      console.log('Location setting changed; refetching');
+      cachedWeather = null;
+      Weather.clear();
+      resetBackoff();
+      getLocation();
+    }
+    if (typeof onDone === 'function') {
+      var cb = onDone;
+      onDone = null;
+      cb(err);
+    }
+  };
 
-  // Weather from the old location is no longer valid; refetch for the new one.
-  if (locationChanged) {
-    console.log('Location setting changed; refetching');
-    cachedWeather = null;
-    Weather.clear();
-    resetBackoff();
-    getLocation();
+  var sendWidgets = function () {
+    // Now apply Pass 1 to widget strings and send them with current weather/solar data
+    sendDataToWatch(
+      function () { finish(null); },
+      function (e) { finish(e || 'Failed to send widget data to watch'); }
+    );
+  };
+
+  if (Object.keys(dict).length === 0) {
+    sendWidgets();
+    return;
+  }
+
+  console.log('Sending non-widget config to Pebble: ' + JSON.stringify(dict));
+
+  try {
+    Pebble.sendAppMessage(dict,
+      function () {
+        console.log('Config sent successfully!');
+        sendWidgets();
+      },
+      function (e) {
+        console.log('Error sending config: ' + JSON.stringify(e));
+        finish(e || 'Failed to send config to watch');
+      }
+    );
+  } catch (e) {
+    console.log('Exception sending config: ' + e);
+    finish(e || 'Failed to send config to watch');
   }
 }
 
@@ -650,8 +692,13 @@ Pebble.addEventListener('configmessage', function (e) {
   }
 
   if (msg.type === 'updateSettings') {
-    applyConfigSettings(msg.settings || {});
-    e.respond({ ok: true });
+    applyConfigSettings(msg.settings || {}, function (err) {
+      if (err) {
+        e.respond({ error: typeof err === 'string' ? err : JSON.stringify(err) });
+      } else {
+        e.respond({ ok: true });
+      }
+    });
     return;
   }
 
