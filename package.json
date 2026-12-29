@@ -125,12 +125,11 @@
       },
       {
         "name": "Internet",
-        "reason": "To fetch local weather forecasts and search for cities",
+        "reason": "To fetch local weather forecasts",
         "required": false,
         "parameters": {
           "domains": [
-            "api.open-meteo.com",
-            "geocoding-api.open-meteo.com"
+            "api.open-meteo.com"
           ]
         }
       }

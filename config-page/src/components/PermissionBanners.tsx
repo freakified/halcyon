@@ -3,8 +3,9 @@ import { Icon, ICONS } from './Icon';
 
 export interface PermissionBannerItem {
   key: string;
-  message: string;
-  targetSectionId: string;
+  title: string;
+  description: React.ReactNode;
+  targetSectionId?: string;
   actionLabel?: string;
 }
 
@@ -44,17 +45,22 @@ export const PermissionBanners: React.FC<{ items: PermissionBannerItem[] }> = ({
         <div className="halite-permission-banner" key={item.key} role="status">
           <div className="halite-permission-banner-message">
             <span className="halite-permission-banner-icon" aria-hidden="true">
-              <Icon path={ICONS.WARNING} />
+              <Icon path={ICONS.SHIELD} />
             </span>
-            <span>{item.message}</span>
+            <div className="halite-permission-banner-text">
+              <strong>{item.title}</strong>
+              <span>{item.description}</span>
+            </div>
           </div>
-          <button
-            type="button"
-            className="halite-permission-banner-action"
-            onClick={() => jumpToSection(item.targetSectionId)}
-          >
-            {item.actionLabel ?? 'Go to setting'}
-          </button>
+          {item.targetSectionId && (
+            <button
+              type="button"
+              className="halite-permission-banner-action"
+              onClick={() => jumpToSection(item.targetSectionId!)}
+            >
+              {item.actionLabel ?? 'Go to setting'}
+            </button>
+          )}
         </div>
       ))}
     </div>

@@ -1,28 +1,13 @@
 import React from 'react';
 import { useConfig } from '../context/PebbleConfigContext';
+import { CityEntry, searchCities } from '../data/cities';
 import { FormItemLabel } from './FormItem';
 import { Icon, ICONS } from './Icon';
 import { Section } from './Section';
 import { Toggle } from './Toggle';
 
-const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const MAX_RESULTS = 6;
 const MIN_QUERY_LENGTH = 2;
-const SEARCH_DEBOUNCE_MS = 400;
-
-interface GeocodingResult {
-  id: number;
-  name: string;
-  latitude: number;
-  longitude: number;
-  admin1?: string;
-  country?: string;
-}
-
-const formatResultName = (result: GeocodingResult) =>
-  [result.name, result.admin1, result.country]
-    .filter((part, i, parts) => part && parts.indexOf(part) === i)
-    .join(', ');
 
 const formatCoords = (lat: number, lng: number) =>
   `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`;
@@ -36,20 +21,13 @@ const parseCoord = (raw: string, min: number, max: number): number | null => {
 };
 
 export const LocationSection: React.FC = () => {
-  const { settings, updateSettings, appPermissions } = useConfig();
+  const { settings, updateSettings } = useConfig();
   const useGps = !!settings.SETTING_USE_GPS_LOCATION;
   const hasManualLocation = !!settings.SETTING_MANUAL_LOCATION_NAME;
-  const locationPerm = appPermissions.Location;
-  const showLocationPermissionWarning =
-    useGps && (locationPerm === 'prompt' || locationPerm === 'denied');
-  const geocodingPerm = appPermissions['Internet/geocoding-api.open-meteo.com'];
-  const geocodingUnavailable = geocodingPerm === 'prompt' || geocodingPerm === 'denied';
 
   const [isChanging, setIsChanging] = React.useState(false);
   const [manualCoordsMode, setManualCoordsMode] = React.useState(false);
   const [query, setQuery] = React.useState('');
-  const [results, setResults] = React.useState<GeocodingResult[] | null>(null);
-  const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>('idle');
   const [latInput, setLatInput] = React.useState('');
   const [lngInput, setLngInput] = React.useState('');
   const [coordsError, setCoordsError] = React.useState<string | null>(null);
@@ -58,14 +36,16 @@ export const LocationSection: React.FC = () => {
   const lngInputId = React.useId();
 
   const showSearch = !hasManualLocation || isChanging;
-  const useCoordsForm = geocodingUnavailable || manualCoordsMode;
+
+  const results = React.useMemo<CityEntry[] | null>(() => {
+    if (manualCoordsMode || query.trim().length < MIN_QUERY_LENGTH) return null;
+    return searchCities(query, MAX_RESULTS);
+  }, [manualCoordsMode, query]);
 
   const resetSearch = () => {
     setIsChanging(false);
     setManualCoordsMode(false);
-    setResults(null);
     setQuery('');
-    setStatus('idle');
     setCoordsError(null);
   };
 
@@ -78,45 +58,9 @@ export const LocationSection: React.FC = () => {
     setIsChanging(true);
   };
 
-  React.useEffect(() => {
-    if (useCoordsForm) {
-      setResults(null);
-      setStatus('idle');
-      return;
-    }
-    const name = query.trim();
-    if (name.length < MIN_QUERY_LENGTH) {
-      setResults(null);
-      setStatus('idle');
-      return;
-    }
-
-    setStatus('loading');
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const url = `${GEOCODING_URL}?name=${encodeURIComponent(name)}&count=${MAX_RESULTS}&format=json`;
-        const response = await fetch(url, { signal: controller.signal });
-        if (!response.ok) throw new Error(`status ${response.status}`);
-        const data = await response.json();
-        setResults(data.results ?? []);
-        setStatus('idle');
-      } catch {
-        if (controller.signal.aborted) return;
-        setResults(null);
-        setStatus('error');
-      }
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, useCoordsForm]);
-
-  const selectResult = (result: GeocodingResult) => {
+  const selectResult = (result: CityEntry) => {
     updateSettings({
-      SETTING_MANUAL_LOCATION_NAME: formatResultName(result),
+      SETTING_MANUAL_LOCATION_NAME: result.displayName,
       SETTING_MANUAL_LAT: result.latitude,
       SETTING_MANUAL_LNG: result.longitude,
     });
@@ -141,25 +85,6 @@ export const LocationSection: React.FC = () => {
 
   return (
     <Section id="section-location" title="Location">
-      {showLocationPermissionWarning && (
-        <div className="halite-section-warnings" role="status" aria-live="polite">
-          <div className="halite-permission-notice">
-            <span className="halite-permission-notice-icon" aria-hidden="true">
-              <Icon path={ICONS.SHIELD} />
-            </span>
-            <div className="halite-permission-notice-content">
-              <strong>Location permission is off.</strong>
-              <span>
-                Switch to manual location, or tap the{' '}
-                <span className="halite-inline-icon" aria-label="shield icon">
-                  <Icon path={ICONS.SHIELD} />
-                </span>{' '}
-                at the top of the screen to enable it.
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
       <Toggle
         label="Manual location"
         description="Set a fixed location instead of using phone GPS"
@@ -183,26 +108,8 @@ export const LocationSection: React.FC = () => {
           </button>
         </div>
       )}
-      {!useGps && showSearch && useCoordsForm && (
+      {!useGps && showSearch && manualCoordsMode && (
         <form className="halite-item halite-location-search" onSubmit={handleCoordsSubmit}>
-          {geocodingUnavailable && (
-            <div className="halite-permission-notice" role="status" aria-live="polite">
-              <span className="halite-permission-notice-icon" aria-hidden="true">
-                <Icon path={ICONS.SHIELD} />
-              </span>
-              <div className="halite-permission-notice-content">
-                <strong>City search requires internet access.</strong>
-                <span>
-                  Tap the{' '}
-                  <span className="halite-inline-icon" aria-label="shield icon">
-                    <Icon path={ICONS.SHIELD} />
-                  </span>{' '}
-                  at the top of the screen to enable access to geocoding-api.open-meteo.com, or
-                  enter coordinates below.
-                </span>
-              </div>
-            </div>
-          )}
           <div className="halite-label-group">
             <span>Coordinates</span>
             {!hasManualLocation && (
@@ -254,18 +161,16 @@ export const LocationSection: React.FC = () => {
               </button>
             )}
           </div>
-          {!geocodingUnavailable && (
-            <button
-              type="button"
-              className="halite-location-mode-toggle"
-              onClick={() => setManualCoordsMode(false)}
-            >
-              Search by city instead
-            </button>
-          )}
+          <button
+            type="button"
+            className="halite-location-mode-toggle"
+            onClick={() => setManualCoordsMode(false)}
+          >
+            Search by city instead
+          </button>
         </form>
       )}
-      {!useGps && showSearch && !useCoordsForm && (
+      {!useGps && showSearch && !manualCoordsMode && (
         <div className="halite-item halite-location-search">
           <label htmlFor={inputId} className="halite-label-group">
             <span>Location</span>
@@ -286,19 +191,15 @@ export const LocationSection: React.FC = () => {
               </button>
             )}
           </div>
-          {status === 'loading' && <span className="halite-description">Searching…</span>}
-          {status === 'error' && (
-            <span className="halite-description">Search failed. Check your connection and try again.</span>
-          )}
           {results && results.length === 0 && (
-            <span className="halite-description">No matching places found.</span>
+            <span className="halite-description">No matching cities found.</span>
           )}
           {results && results.length > 0 && (
             <ul className="halite-location-results">
               {results.map((result) => (
-                <li key={result.id}>
+                <li key={`${result.displayName}-${result.latitude}-${result.longitude}`}>
                   <button type="button" onClick={() => selectResult(result)}>
-                    <span>{formatResultName(result)}</span>
+                    <span>{result.displayName}</span>
                     <span className="halite-description">
                       {formatCoords(result.latitude, result.longitude)}
                     </span>

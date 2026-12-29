@@ -674,11 +674,7 @@ function applyConfigSettings(configData, onDone) {
   }
 }
 
-var APP_PERMISSION_NAMES = [
-  'Location',
-  'Internet/api.open-meteo.com',
-  'Internet/geocoding-api.open-meteo.com'
-];
+var APP_PERMISSION_NAMES = ['Location', 'Internet/api.open-meteo.com'];
 
 var lastAppPermissions = null;
 

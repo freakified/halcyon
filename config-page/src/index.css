@@ -213,16 +213,27 @@ button {
 
 .halite-permission-banner-message {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.88rem;
-  font-weight: 600;
-  line-height: 1.3;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.halite-permission-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.halite-permission-banner-text strong {
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .halite-permission-banner-icon {
   display: inline-flex;
   flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .halite-permission-banner-action {

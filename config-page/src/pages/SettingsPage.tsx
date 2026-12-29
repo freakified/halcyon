@@ -85,28 +85,48 @@ export const SettingsPage: React.FC = () => {
   ]);
 
   const permissionBanners = React.useMemo<PermissionBannerItem[]>(() => {
+    const shieldIcon = (
+      <span className="halite-inline-icon" aria-label="shield icon">
+        <Icon path={ICONS.SHIELD} />
+      </span>
+    );
     const items: PermissionBannerItem[] = [];
     if (showLocationPermissionWarning) {
       items.push({
         key: 'location',
-        message: weatherWidgetSelected
-          ? 'Location required for weather and sunrise/sunset times'
-          : 'Location required for sunrise and sunset times',
+        title: 'Location permission is off.',
+        description: (
+          <>
+            Needed for {weatherWidgetSelected ? 'weather and sunrise/sunset' : 'sunrise and sunset'}{' '}
+            times. Tap the {shieldIcon} at the top of the screen to enable it, or switch to manual
+            location.
+          </>
+        ),
         targetSectionId: 'section-location',
       });
     }
     if (weatherWidgetSelected && showWeatherPermissionWarning) {
       items.push({
         key: 'weather-internet',
-        message: 'Internet permission required for weather forecasts',
-        targetSectionId: 'section-weather',
+        title: 'Internet access permission is off.',
+        description: (
+          <>
+            Tap the {shieldIcon} at the top of the screen to enable access to api.open-meteo.com in
+            order to fetch weather data.
+          </>
+        ),
       });
     }
     for (const item of pendingPluginPermissions) {
       items.push({
         key: `plugin-${item.sourceKey}`,
-        message: `${item.pluginName} permission required for ${formatWidgetList(item.widgetLabels)}`,
-        targetSectionId: 'section-widgets',
+        title: `${item.pluginName} permission is off.`,
+        description: (
+          <>
+            Needed for {formatWidgetList(item.widgetLabels)}. Tap the {shieldIcon} at the top of the
+            screen to enable it.
+          </>
+        ),
       });
     }
     return items;
@@ -344,26 +364,6 @@ export const SettingsPage: React.FC = () => {
 
       {weatherWidgetSelected && (
         <Section id="section-weather" title="Weather">
-          {showWeatherPermissionWarning && (
-            <div className="halite-section-warnings" role="status" aria-live="polite">
-              <div className="halite-permission-notice">
-                <span className="halite-permission-notice-icon" aria-hidden="true">
-                  <Icon path={ICONS.SHIELD} />
-                </span>
-                <div className="halite-permission-notice-content">
-                  <strong>Internet access permission is off.</strong>
-                  <span>
-                    Tap the{' '}
-                    <span className="halite-inline-icon" aria-label="shield icon">
-                      <Icon path={ICONS.SHIELD} />
-                    </span>{' '}
-                    at the top of the screen to enable access to api.open-meteo.com in order to
-                    fetch weather data.
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
           <Select
             label="Weather Units"
             messageKey="SETTING_TEMP_UNIT"
