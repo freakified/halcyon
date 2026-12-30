@@ -3,12 +3,9 @@
 // subscribes only to referenced plugin sources, and substitutes live values
 // during Pass 1 in PKJS.
 
-var Languages = require('./languages');
-
 var PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)\}/g;
-var CALENDAR_MAX_DAYS_AHEAD = 7;
+var CALENDAR_MAX_AHEAD_MS = 24 * 3600 * 1000;
 var CALENDAR_FULL_DAY_MIN_SECONDS = 23 * 3600 + 55 * 60; // 23h 55m
-var FALLBACK_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 // Active subscriptions keyed by "category/item"
 var activeSubs = {};
@@ -265,40 +262,17 @@ function formatClockTime(date, use24h) {
   return h12 + ':' + mm + ampm;
 }
 
-function getCalendarDayDiff(eventDate, now) {
-  var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  var startOfEventDay = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate());
-  return Math.round((startOfEventDay.getTime() - startOfToday.getTime()) / 86400000);
-}
-
-function getShortDayName(date, lang) {
-  var idx = parseInt(lang, 10) || 0;
-  var locale = (Languages.LANG_ORDER && Languages.LANG_ORDER[idx]) || 'en-us';
-  try {
-    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-      return new Intl.DateTimeFormat(locale, { weekday: 'short' })
-        .format(date)
-        .replace(/\.$/, '')
-        .toUpperCase();
-    }
-  } catch (e) {
-    // Fall back to English short weekday names
-  }
-  return FALLBACK_DAYS[date.getDay()] || '';
-}
-
 function selectInstance(key, instances, now) {
   if (!instances || instances.length === 0) return null;
   if (key === 'calendar/event') {
     var nowMs = now.getTime();
+    var maxMs = nowMs + CALENDAR_MAX_AHEAD_MS;
     for (var i = 0; i < instances.length; i++) {
       if (isAllDayCalendarEvent(instances[i])) continue;
       var eventDate = getCalendarEventDate(instances[i]);
       if (eventDate) {
-        if (eventDate.getTime() < nowMs) continue;
-        if (getCalendarDayDiff(eventDate, now) >= CALENDAR_MAX_DAYS_AHEAD) {
-          continue;
-        }
+        var eventMs = eventDate.getTime();
+        if (eventMs < nowMs || eventMs > maxMs) continue;
       }
       return instances[i];
     }
@@ -307,7 +281,7 @@ function selectInstance(key, instances, now) {
   return instances[0];
 }
 
-function formatSourceProperty(key, propName, instance, lang, now, use24h) {
+function formatSourceProperty(key, propName, instance, use24h) {
   var props = instance && instance.properties;
   if (!props || props[propName] === undefined || props[propName] === null) {
     return '--';
@@ -322,15 +296,6 @@ function formatSourceProperty(key, propName, instance, lang, now, use24h) {
     }
   } else {
     base = formatPluginProperty(props[propName]);
-  }
-  if (key === 'calendar/event' && propName === 'starts_at') {
-    var eventDate = getCalendarEventDate(instance);
-    if (eventDate) {
-      var dayDiff = getCalendarDayDiff(eventDate, now);
-      if (dayDiff >= 1 && dayDiff < CALENDAR_MAX_DAYS_AHEAD) {
-        return getShortDayName(eventDate, lang) + ' ' + base;
-      }
-    }
   }
   if (key === 'muninn/stats' && propName === 'daysRemaining') {
     if (base !== '--' && /^[0-9.]+$/.test(base)) {
@@ -415,7 +380,7 @@ function syncSubscriptions(formatStrings, onUpdate) {
 /**
  * Replaces {p:category/item.property} tokens in a widget format string using cached plugin data.
  */
-function substituteTokens(formatStr, lang, use24h) {
+function substituteTokens(formatStr, use24h) {
   if (!formatStr || formatStr.indexOf('{p:') === -1) return formatStr;
 
   var now = new Date();
@@ -434,7 +399,7 @@ function substituteTokens(formatStr, lang, use24h) {
     if (!Object.prototype.hasOwnProperty.call(selectedBySource, key)) {
       selectedBySource[key] = selectInstance(key, cachedPluginInstances[key], now);
     }
-    return formatSourceProperty(key, prop, selectedBySource[key], lang, now, use24h);
+    return formatSourceProperty(key, prop, selectedBySource[key], use24h);
   });
 }
 
