@@ -370,12 +370,7 @@ export const SettingsPage: React.FC = () => {
             messageKey="SETTING_TEMP_UNIT"
             options={[
               {
-                label:
-                  preferredTempUnit === 'imperial'
-                    ? 'Auto (Pebble: Imperial)'
-                    : preferredTempUnit === 'metric'
-                      ? 'Auto (Pebble: Metric)'
-                      : 'Auto (Use Pebble setting)',
+                label: 'Auto',
                 value: 2,
               },
               { label: 'Metric (Celsius, KM/H)', value: 0 },
@@ -385,7 +380,7 @@ export const SettingsPage: React.FC = () => {
         </Section>
       )}
 
-      <Section title="Widget Appearance">
+      <Section title="Text">
         <SelectCards
           label="Font size"
           messageKey="SETTING_USE_LARGE_FONTS"
@@ -403,13 +398,13 @@ export const SettingsPage: React.FC = () => {
         {(Number(settings.SETTING_USE_LARGE_FONTS) !== 2 ||
           capabilities.DISPLAY_200x228 ||
           capabilities.DISPLAY_260x260_ROUND) && (
-          <Toggle
-            label="Use smaller font for outer widgets"
-            description="Display the top and bottom widgets in a smaller font"
-            messageKey="SETTING_USE_PRIMARY_WIDGET_FONT"
-            invert
-          />
-        )}
+            <Toggle
+              label="Use smaller font for outer widgets"
+              description="Display the top and bottom widgets in a smaller font"
+              messageKey="SETTING_USE_PRIMARY_WIDGET_FONT"
+              invert
+            />
+          )}
       </Section>
 
       <Section title="Status Icon">

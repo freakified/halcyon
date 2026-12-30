@@ -3,6 +3,7 @@
 #include "drawUtils.h"
 #include "settings.h"
 #include "solarUtils.h"
+#include "status_bar.h"
 #include "utils.h"
 
 static ColorTheme currentTheme;
@@ -162,6 +163,9 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, currentTheme.ringSunsetColor);
   graphics_fill_radial(ctx, draw_bounds, GOvalScaleModeFitCircle,
                        expanded_thickness, sunsetStartAngle, sunsetEndAngle);
+
+  // Draw status icon on top of the ring, below the sun
+  StatusBar_draw(ctx, bounds);
 
   // Draw the sun position
   graphics_context_set_stroke_width(ctx, strokeWidth);

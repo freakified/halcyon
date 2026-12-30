@@ -9,8 +9,8 @@
  * ring at the top of the face. The top of the ring is noon, which is usually
  * in the day segment -- but not always, since a far-away manual location can
  * put night (or a twilight block) there, so the icon color follows whatever
- * the ring draws at noon. Around noon the sun passes underneath the icon;
- * the icon draws on top.
+ * the ring draws at noon. Around noon the sun passes over the icon; the icon
+ * draws underneath.
  *
  * Disconnection always wins, then quiet time, then (only if the "always
  * show connection" setting is on) a "connected" icon; otherwise nothing is
@@ -35,7 +35,7 @@ static void debug_tap_handler(AccelAxisType axis, int32_t direction) {
 }
 #endif
 
-static Layer *statusBarLayer;
+static Layer *s_host_layer;
 
 static GBitmap *dndIcon;
 static GBitmap *connectedIcon;
@@ -171,7 +171,7 @@ static GColor ring_color_at_noon(ColorTheme *theme, int ringWidth) {
   return noonIsDay ? theme->ringDayColor : theme->ringNightColor;
 }
 
-static void status_bar_update(Layer *layer, GContext *ctx) {
+void StatusBar_draw(GContext *ctx, GRect bounds) {
   if (!globalSettings.enableStatusBar) {
     return;
   }
@@ -200,22 +200,20 @@ static void status_bar_update(Layer *layer, GContext *ctx) {
     return;
   }
 
-  GRect bounds = layer_get_bounds(layer);
-
   ColorTheme theme = getCurrentColorTheme();
   update_icon_color(
       contrasting_color(ring_color_at_noon(&theme, bounds.size.w)));
 
   GSize size = gbitmap_get_bounds(statusIcon).size;
   GRect iconRect = GRect((bounds.size.w - size.w) / 2,
-                         (bounds.size.h - size.h) / 2, size.w, size.h);
+                         (STATUS_BAR_HEIGHT - size.h) / 2, size.w, size.h);
 
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
   graphics_draw_bitmap_in_rect(ctx, statusIcon, iconRect);
 }
 
-void StatusBar_init(Layer *parent) {
-  GRect bounds = layer_get_bounds(parent);
+void StatusBar_init(Layer *hostLayer) {
+  s_host_layer = hostLayer;
 
   dndIcon = gbitmap_create_with_resource(RESOURCE_ID_STATUS_DND);
   connectedIcon = gbitmap_create_with_resource(RESOURCE_ID_STATUS_CONNECTED);
@@ -223,14 +221,8 @@ void StatusBar_init(Layer *parent) {
       gbitmap_create_with_resource(RESOURCE_ID_STATUS_DISCONNECTED);
   iconColor = GColorClear; // fresh bitmaps; force the first recolor
 
-  statusBarLayer = layer_create(GRect(0, 0, bounds.size.w, STATUS_BAR_HEIGHT));
-  layer_set_update_proc(statusBarLayer, status_bar_update);
-  layer_add_child(parent, statusBarLayer);
 #if MOCK_STATUS_FOR_SCREENSHOTS
   accel_tap_service_subscribe(debug_tap_handler);
-  layer_set_hidden(statusBarLayer, false);
-#else
-  layer_set_hidden(statusBarLayer, !globalSettings.enableStatusBar);
 #endif
 }
 
@@ -238,18 +230,18 @@ void StatusBar_deinit(void) {
 #if MOCK_STATUS_FOR_SCREENSHOTS
   accel_tap_service_unsubscribe();
 #endif
-  layer_destroy(statusBarLayer);
+  s_host_layer = NULL;
 
   gbitmap_destroy(dndIcon);
   gbitmap_destroy(connectedIcon);
   gbitmap_destroy(disconnectedIcon);
+  dndIcon = NULL;
+  connectedIcon = NULL;
+  disconnectedIcon = NULL;
 }
 
 void StatusBar_redraw(void) {
-#if MOCK_STATUS_FOR_SCREENSHOTS
-  layer_set_hidden(statusBarLayer, false);
-#else
-  layer_set_hidden(statusBarLayer, !globalSettings.enableStatusBar);
-#endif
-  layer_mark_dirty(statusBarLayer);
+  if (s_host_layer != NULL) {
+    layer_mark_dirty(s_host_layer);
+  }
 }

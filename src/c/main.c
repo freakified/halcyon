@@ -464,8 +464,8 @@ static void main_window_load(Window *window) {
   layer_set_update_proc(ringLayer, draw_ring_layer);
   layer_add_child(shiftingLayer, ringLayer);
 
-  // status icon sits in the top of the sun ring, above the ring layer
-  StatusBar_init(windowLayer);
+  // status icon sits in the top of the sun ring, below the sun
+  StatusBar_init(ringLayer);
 
   // subscribe to the unobstructed area events
   UnobstructedAreaHandlers handlers = {.change = onUnobstructedAreaChange,
