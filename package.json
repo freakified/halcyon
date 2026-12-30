@@ -1,7 +1,7 @@
 {
   "name": "halcyon-pebble",
   "author": "Freakified",
-  "version": "2.5.4",
+  "version": "2.6.0",
   "keywords": [
     "pebble-watchface"
   ],
@@ -120,12 +120,12 @@
     "usesPermissions": [
       {
         "name": "Location",
-        "reason": "To show local weather and sunrise/sunset times",
+        "reason": "To determine local weather, sunrise, and sunset",
         "required": false
       },
       {
         "name": "Internet",
-        "reason": "To fetch local weather forecasts",
+        "reason": "To fetch detailed weather data directly from OpenMeteo",
         "required": false,
         "parameters": {
           "domains": [
