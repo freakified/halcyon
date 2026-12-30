@@ -1,4 +1,4 @@
-import { WatchInfo } from '../context/types';
+import { SolarInfo, WatchInfo } from '../context/types';
 
 interface PebbleReadyEvent {
   type: 'ready';
@@ -51,6 +51,8 @@ export interface PkjsStateResponse {
   pluginPermissions?: Record<string, string>;
   appPermissions?: Record<string, string>;
   preferredTempUnit?: 'metric' | 'imperial' | null;
+  solar?: SolarInfo | null;
+  is24h?: boolean;
   error?: string;
 }
 

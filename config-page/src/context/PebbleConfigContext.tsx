@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Settings, WatchInfo, Capabilities } from './types';
+import { Settings, WatchInfo, Capabilities, SolarInfo } from './types';
 import { evaluateCapabilities } from '../utils/capabilities';
 import { getDefaultSettings } from '../utils/defaultSettings';
 import { migrateLegacyCities } from '../data/legacyCities';
@@ -34,6 +34,8 @@ interface ConfigContextType {
   pluginPermissions: Record<string, string>;
   appPermissions: Record<string, string>;
   preferredTempUnit: PreferredTempUnit;
+  solar: SolarInfo | null;
+  is24h: boolean;
   updateSetting: (key: string, value: unknown) => void;
   updateSettings: (partial: Record<string, unknown>) => void;
   isHydrating: boolean;
@@ -126,6 +128,46 @@ const parseDevAppPermissions = (): Record<string, string> => {
   }
 };
 
+// Dev-only URL overrides for previewing solar-based theme ordering/badges:
+// ?solar=360,1080 | ?is24h=1
+const parseDevSolar = (): SolarInfo | null => {
+  if (!IS_DEV) return null;
+  try {
+    const raw = new URLSearchParams(window.location.search).get('solar');
+    if (!raw) return null;
+    const parts = raw.split(',').map((s) => Number(s.trim()));
+    if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
+      return { sunriseMinute: parts[0], sunsetMinute: parts[1] };
+    }
+  } catch {
+    console.warn('Failed to parse solar from URL');
+  }
+  return null;
+};
+
+const parseDevIs24h = (): boolean => {
+  if (!IS_DEV) return false;
+  const raw = new URLSearchParams(window.location.search).get('is24h');
+  return raw === '1' || raw === 'true';
+};
+
+const parseSolarInfo = (value: unknown): SolarInfo | null => {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as { sunriseMinute?: unknown; sunsetMinute?: unknown };
+  if (
+    typeof candidate.sunriseMinute === 'number' &&
+    Number.isFinite(candidate.sunriseMinute) &&
+    typeof candidate.sunsetMinute === 'number' &&
+    Number.isFinite(candidate.sunsetMinute)
+  ) {
+    return {
+      sunriseMinute: candidate.sunriseMinute,
+      sunsetMinute: candidate.sunsetMinute
+    };
+  }
+  return null;
+};
+
 // The theme selections aren't saved to the watch, so pick whichever
 // theme of each kind the settings belong to
 const applyThemeSelections = (s: Settings, capabilities: Capabilities): Settings => {
@@ -157,6 +199,12 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     isDevWithoutBridge ? parseDevAppPermissions() : {}
   );
   const [preferredTempUnit, setPreferredTempUnit] = useState<PreferredTempUnit>(null);
+  const [solar, setSolar] = useState<SolarInfo | null>(() =>
+    isDevWithoutBridge ? parseDevSolar() : null
+  );
+  const [is24h, setIs24h] = useState<boolean>(() =>
+    isDevWithoutBridge ? parseDevIs24h() : false
+  );
 
   const [settings, setSettings] = useState<Settings>(() => {
     const initialCapabilities = evaluateCapabilities(parseWatchInfo());
@@ -226,6 +274,8 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
           ? state.preferredTempUnit
           : null
       );
+      setSolar(parseSolarInfo(state.solar));
+      setIs24h(Boolean(state.is24h));
       setSettings(applyThemeSelections(merged, resolvedCapabilities));
       setConnectionError(null);
       setIsHydrating(false);
@@ -387,6 +437,8 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
           pluginPermissions,
           appPermissions,
           preferredTempUnit,
+          solar,
+          is24h,
           updateSetting,
           updateSettings,
           isHydrating,

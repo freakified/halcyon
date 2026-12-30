@@ -574,6 +574,31 @@ function getPersistedSettings() {
   }
 }
 
+function getPersistedSolar() {
+  var solar = cachedSolar;
+  if (!solar) {
+    var saved = localStorage.getItem('halcyonSolar');
+    if (saved) {
+      try {
+        solar = JSON.parse(saved);
+      } catch (e) {
+        solar = null;
+      }
+    }
+  }
+  if (
+    solar &&
+    typeof solar.sunriseMinute === 'number' &&
+    typeof solar.sunsetMinute === 'number'
+  ) {
+    return {
+      sunriseMinute: solar.sunriseMinute,
+      sunsetMinute: solar.sunsetMinute
+    };
+  }
+  return null;
+}
+
 function applyConfigSettings(configData, onDone) {
   if (!configData || typeof configData !== 'object') {
     if (typeof onDone === 'function') onDone(null);
@@ -751,7 +776,9 @@ Pebble.addEventListener('configmessage', function (e) {
         plugins: plugins,
         pluginPermissions: results[0],
         appPermissions: results[1],
-        preferredTempUnit: Plugins.getPreferredTempUnit()
+        preferredTempUnit: Plugins.getPreferredTempUnit(),
+        solar: getPersistedSolar(),
+        is24h: cachedIs24h
       });
     });
     return;

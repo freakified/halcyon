@@ -1,3 +1,8 @@
+export interface SolarInfo {
+  sunriseMinute: number;
+  sunsetMinute: number;
+}
+
 export interface WatchInfo {
   platform: string;
   model: string;
@@ -30,6 +35,7 @@ export interface Capabilities {
   HEALTH: boolean;
   HRM: boolean;
   ALARMS: boolean;
+  EXTENDED_EMOJI: boolean;
 }
 
 export interface Settings {

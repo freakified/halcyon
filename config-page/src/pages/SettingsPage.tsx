@@ -1,5 +1,6 @@
 import React from 'react';
 import { useConfig, useCapabilities, resolveIsImperial } from '../context/PebbleConfigContext';
+import { SolarInfo } from '../context/types';
 import {
   Page,
   Section,
@@ -36,9 +37,41 @@ const formatWidgetList = (labels: string[]): string => {
   return `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`;
 };
 
+const getCurrentMinutes = (): number => {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+};
+
+// Mirrors isNightTime() in src/c/solarUtils.c
+const isNightTime = (currentMinutes: number, solar: SolarInfo): boolean =>
+  currentMinutes >= solar.sunsetMinute || currentMinutes < solar.sunriseMinute;
+
+const formatSolarTime = (minutes: number, is24h: boolean): string => {
+  const normalized = ((Math.floor(minutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  const mm = m < 10 ? `0${m}` : String(m);
+  if (is24h) {
+    return `${String(h).padStart(2, '0')}:${mm}`;
+  }
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${mm} ${ampm}`;
+};
+
 export const SettingsPage: React.FC = () => {
-  const { settings, updateSetting, plugins, pluginPermissions, appPermissions, preferredTempUnit } =
-    useConfig();
+  const {
+    settings,
+    updateSetting,
+    plugins,
+    pluginPermissions,
+    appPermissions,
+    preferredTempUnit,
+    solar,
+    is24h,
+    isHydrating,
+    connectionError,
+  } = useConfig();
   const capabilities = useCapabilities();
   const useGps = !!settings.SETTING_USE_GPS_LOCATION;
   const locationPerm = appPermissions.Location;
@@ -160,157 +193,205 @@ export const SettingsPage: React.FC = () => {
   const getSavedWidgetTheme = () =>
     savedWidgetThemes.savedThemes.find((t) => t.id === settings.SETTING_WIDGET_THEME);
 
+  const [nowMinutes, setNowMinutes] = React.useState<number>(getCurrentMinutes);
+  React.useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMinutes(getCurrentMinutes());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const nightThemeEnabled = settings.SETTING_USE_NIGHT_THEME === 1;
+  const isCurrentlyNight = solar !== null && isNightTime(nowMinutes, solar);
+
+  // Lock the day/night section order once initial state has loaded so toggling
+  // night theme doesn't jump the layout under the user's finger.
+  const lockedNightFirstRef = React.useRef<boolean | null>(null);
+  if (!isHydrating && connectionError !== 'load' && lockedNightFirstRef.current === null) {
+    lockedNightFirstRef.current = nightThemeEnabled && isCurrentlyNight;
+  }
+  const nightFirst = lockedNightFirstRef.current ?? false;
+
+  const dayActiveBadge =
+    nightThemeEnabled && solar && !isCurrentlyNight
+      ? `Active until ${formatSolarTime(solar.sunsetMinute, is24h)}`
+      : undefined;
+  const nightActiveBadge =
+    nightThemeEnabled && solar && isCurrentlyNight
+      ? `Active until ${formatSolarTime(solar.sunriseMinute, is24h)}`
+      : undefined;
+
+  const dayThemeSection = (
+    <Section
+      key="day-theme"
+      title={nightThemeEnabled ? 'Day Theme' : 'Theme'}
+      badge={dayActiveBadge}
+    >
+      <ThemePicker
+        messageKey="SETTING_THEME"
+        themes={activeThemes}
+        savedThemes={daySavedThemes.savedThemes}
+        label="Theme preset"
+      />
+      <CustomThemePanel
+        themeId={settings.SETTING_THEME}
+        savedTheme={getDaySavedTheme()}
+        onSave={daySavedThemes.saveTheme}
+        onDelete={daySavedThemes.deleteTheme}
+        onImport={daySavedThemes.importTheme}
+        onExport={daySavedThemes.exportTheme}
+        onSelectTheme={(id) => updateSetting('SETTING_THEME', id)}
+        importTitle={DAY_COLOR_THEMES.importTitle}
+      />
+      {settings.SETTING_THEME === 'custom' && (
+        <>
+          <ColorPicker label="Time color" messageKey="SETTING_TIME_COLOR" bwAllowGrey={false} />
+          <ColorPicker
+            label="Widget text color (primary)"
+            messageKey="SETTING_SUBTEXT_PRIMARY_COLOR"
+            bwAllowGrey={false}
+          />
+          <ColorPicker
+            label="Widget text color (secondary)"
+            messageKey="SETTING_SUBTEXT_SECONDARY_COLOR"
+            bwAllowGrey={false}
+          />
+          <ColorPicker label="Background color" messageKey="SETTING_BG_COLOR" />
+          <ColorPicker label="Ring day section color" messageKey="SETTING_RING_DAY_COLOR" />
+          <ColorPicker
+            label="Ring sunrise section color"
+            messageKey="SETTING_RING_SUNRISE_COLOR"
+          />
+          <ColorPicker label="Ring sunset section color" messageKey="SETTING_RING_SUNSET_COLOR" />
+          <ColorPicker label="Ring night section color" messageKey="SETTING_RING_NIGHT_COLOR" />
+          <ColorPicker
+            label="Dial marker color (primary)"
+            messageKey="SETTING_PIP_COLOR_PRIMARY"
+          />
+          <ColorPicker
+            label="Dial marker color (secondary)"
+            messageKey="SETTING_PIP_COLOR_SECONDARY"
+          />
+          <ColorPicker
+            label="Ring outline color"
+            messageKey="SETTING_RING_STROKE_COLOR"
+            bwAllowGrey={false}
+          />
+          <ColorPicker
+            label="Sun outline color"
+            messageKey="SETTING_SUN_STROKE_COLOR"
+            bwAllowGrey={false}
+          />
+          <ColorPicker label="Sun fill color" messageKey="SETTING_SUN_FILL_COLOR" />
+        </>
+      )}
+    </Section>
+  );
+
+  const nightThemeSection = (
+    <Section key="night-theme" title="Night Theme" badge={nightActiveBadge}>
+      <Toggle
+        label="Enable night theme"
+        description="If enabled, the selected color scheme will be shown after sunset."
+        messageKey="SETTING_USE_NIGHT_THEME"
+      />
+      {nightThemeEnabled && (
+        <>
+          <ThemePicker
+            messageKey="SETTING_NIGHT_THEME"
+            label="Night theme preset"
+            themes={activeNightThemes}
+            watchPreviewProps={{ isNight: true }}
+            savedThemes={nightSavedThemes.savedThemes}
+          />
+          <CustomThemePanel
+            themeId={settings.SETTING_NIGHT_THEME}
+            savedTheme={getNightSavedTheme()}
+            watchPreviewProps={{ isNight: true }}
+            onSave={nightSavedThemes.saveTheme}
+            onDelete={nightSavedThemes.deleteTheme}
+            onImport={nightSavedThemes.importTheme}
+            onExport={nightSavedThemes.exportTheme}
+            onSelectTheme={(id) => updateSetting('SETTING_NIGHT_THEME', id)}
+            importTitle={NIGHT_COLOR_THEMES.importTitle}
+          />
+          {settings.SETTING_NIGHT_THEME === 'custom' && (
+            <>
+              <ColorPicker
+                label="Time color"
+                messageKey="SETTING_NIGHT_TIME_COLOR"
+                bwAllowGrey={false}
+              />
+              <ColorPicker
+                label="Widget text color (primary)"
+                messageKey="SETTING_NIGHT_SUBTEXT_PRIMARY_COLOR"
+                bwAllowGrey={false}
+              />
+              <ColorPicker
+                label="Widget text color (secondary)"
+                messageKey="SETTING_NIGHT_SUBTEXT_SECONDARY_COLOR"
+                bwAllowGrey={false}
+              />
+              <ColorPicker label="Background color" messageKey="SETTING_NIGHT_BG_COLOR" />
+              <ColorPicker
+                label="Ring day section color"
+                messageKey="SETTING_NIGHT_RING_DAY_COLOR"
+              />
+              <ColorPicker
+                label="Ring sunrise section color"
+                messageKey="SETTING_NIGHT_RING_SUNRISE_COLOR"
+              />
+              <ColorPicker
+                label="Ring sunset section color"
+                messageKey="SETTING_NIGHT_RING_SUNSET_COLOR"
+              />
+              <ColorPicker
+                label="Ring night section color"
+                messageKey="SETTING_NIGHT_RING_NIGHT_COLOR"
+              />
+              <ColorPicker
+                label="Dial marker color (primary)"
+                messageKey="SETTING_NIGHT_PIP_COLOR_PRIMARY"
+                bwAllowGrey={false}
+              />
+              <ColorPicker
+                label="Dial marker color (secondary)"
+                messageKey="SETTING_NIGHT_PIP_COLOR_SECONDARY"
+                bwAllowGrey={false}
+              />
+              <ColorPicker
+                label="Ring outline color"
+                messageKey="SETTING_NIGHT_RING_STROKE_COLOR"
+                bwAllowGrey={false}
+              />
+              <ColorPicker
+                label="Sun outline color"
+                messageKey="SETTING_NIGHT_SUN_STROKE_COLOR"
+                bwAllowGrey={false}
+              />
+              <ColorPicker label="Sun fill color" messageKey="SETTING_NIGHT_SUN_FILL_COLOR" />
+            </>
+          )}
+        </>
+      )}
+    </Section>
+  );
+
   return (
     <Page>
       <PermissionBanners items={permissionBanners} />
 
-      <Section title="Theme">
-        <ThemePicker
-          messageKey="SETTING_THEME"
-          themes={activeThemes}
-          savedThemes={daySavedThemes.savedThemes}
-          label="Theme preset"
-        />
-        <CustomThemePanel
-          themeId={settings.SETTING_THEME}
-          savedTheme={getDaySavedTheme()}
-          onSave={daySavedThemes.saveTheme}
-          onDelete={daySavedThemes.deleteTheme}
-          onImport={daySavedThemes.importTheme}
-          onExport={daySavedThemes.exportTheme}
-          onSelectTheme={(id) => updateSetting('SETTING_THEME', id)}
-          importTitle={DAY_COLOR_THEMES.importTitle}
-        />
-        {settings.SETTING_THEME === 'custom' && (
-          <>
-            <ColorPicker label="Time color" messageKey="SETTING_TIME_COLOR" bwAllowGrey={false} />
-            <ColorPicker
-              label="Widget text color (primary)"
-              messageKey="SETTING_SUBTEXT_PRIMARY_COLOR"
-              bwAllowGrey={false}
-            />
-            <ColorPicker
-              label="Widget text color (secondary)"
-              messageKey="SETTING_SUBTEXT_SECONDARY_COLOR"
-              bwAllowGrey={false}
-            />
-            <ColorPicker label="Background color" messageKey="SETTING_BG_COLOR" />
-            <ColorPicker label="Ring day section color" messageKey="SETTING_RING_DAY_COLOR" />
-            <ColorPicker
-              label="Ring sunrise section color"
-              messageKey="SETTING_RING_SUNRISE_COLOR"
-            />
-            <ColorPicker label="Ring sunset section color" messageKey="SETTING_RING_SUNSET_COLOR" />
-            <ColorPicker label="Ring night section color" messageKey="SETTING_RING_NIGHT_COLOR" />
-            <ColorPicker
-              label="Dial marker color (primary)"
-              messageKey="SETTING_PIP_COLOR_PRIMARY"
-            />
-            <ColorPicker
-              label="Dial marker color (secondary)"
-              messageKey="SETTING_PIP_COLOR_SECONDARY"
-            />
-            <ColorPicker
-              label="Ring outline color"
-              messageKey="SETTING_RING_STROKE_COLOR"
-              bwAllowGrey={false}
-            />
-            <ColorPicker
-              label="Sun outline color"
-              messageKey="SETTING_SUN_STROKE_COLOR"
-              bwAllowGrey={false}
-            />
-            <ColorPicker label="Sun fill color" messageKey="SETTING_SUN_FILL_COLOR" />
-          </>
-        )}
-      </Section>
-
-      <Section title="Night Theme">
-        <Toggle
-          label="Enable night theme"
-          description="If enabled, the selected color scheme will be shown after sunset."
-          messageKey="SETTING_USE_NIGHT_THEME"
-        />
-        {settings.SETTING_USE_NIGHT_THEME === 1 && (
-          <>
-            <ThemePicker
-              messageKey="SETTING_NIGHT_THEME"
-              label="Night theme preset"
-              themes={activeNightThemes}
-              watchPreviewProps={{ isNight: true }}
-              savedThemes={nightSavedThemes.savedThemes}
-            />
-            <CustomThemePanel
-              themeId={settings.SETTING_NIGHT_THEME}
-              savedTheme={getNightSavedTheme()}
-              watchPreviewProps={{ isNight: true }}
-              onSave={nightSavedThemes.saveTheme}
-              onDelete={nightSavedThemes.deleteTheme}
-              onImport={nightSavedThemes.importTheme}
-              onExport={nightSavedThemes.exportTheme}
-              onSelectTheme={(id) => updateSetting('SETTING_NIGHT_THEME', id)}
-              importTitle={NIGHT_COLOR_THEMES.importTitle}
-            />
-            {settings.SETTING_NIGHT_THEME === 'custom' && (
-              <>
-                <ColorPicker
-                  label="Time color"
-                  messageKey="SETTING_NIGHT_TIME_COLOR"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker
-                  label="Widget text color (primary)"
-                  messageKey="SETTING_NIGHT_SUBTEXT_PRIMARY_COLOR"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker
-                  label="Widget text color (secondary)"
-                  messageKey="SETTING_NIGHT_SUBTEXT_SECONDARY_COLOR"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker label="Background color" messageKey="SETTING_NIGHT_BG_COLOR" />
-                <ColorPicker
-                  label="Ring day section color"
-                  messageKey="SETTING_NIGHT_RING_DAY_COLOR"
-                />
-                <ColorPicker
-                  label="Ring sunrise section color"
-                  messageKey="SETTING_NIGHT_RING_SUNRISE_COLOR"
-                />
-                <ColorPicker
-                  label="Ring sunset section color"
-                  messageKey="SETTING_NIGHT_RING_SUNSET_COLOR"
-                />
-                <ColorPicker
-                  label="Ring night section color"
-                  messageKey="SETTING_NIGHT_RING_NIGHT_COLOR"
-                />
-                <ColorPicker
-                  label="Dial marker color (primary)"
-                  messageKey="SETTING_NIGHT_PIP_COLOR_PRIMARY"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker
-                  label="Dial marker color (secondary)"
-                  messageKey="SETTING_NIGHT_PIP_COLOR_SECONDARY"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker
-                  label="Ring outline color"
-                  messageKey="SETTING_NIGHT_RING_STROKE_COLOR"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker
-                  label="Sun outline color"
-                  messageKey="SETTING_NIGHT_SUN_STROKE_COLOR"
-                  bwAllowGrey={false}
-                />
-                <ColorPicker label="Sun fill color" messageKey="SETTING_NIGHT_SUN_FILL_COLOR" />
-              </>
-            )}
-          </>
-        )}
-      </Section>
+      {nightFirst ? (
+        <>
+          {nightThemeSection}
+          {dayThemeSection}
+        </>
+      ) : (
+        <>
+          {dayThemeSection}
+          {nightThemeSection}
+        </>
+      )}
 
       <Section id="section-widgets" title="Widgets">
         <ThemePicker
