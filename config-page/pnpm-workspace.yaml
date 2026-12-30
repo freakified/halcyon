@@ -1,2 +1,9 @@
 allowBuilds:
   esbuild: true
+overrides:
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  minimatch@>=7.4.0 <=11.0.7: ^11.0.8
+  semver@>=6.0.0 <6.3.2: ^6.3.2
+  semver@>=7.0.0 <7.8.6: ^7.8.6
+  vite@>=8.3.0 <8.3.7: ^8.3.7
