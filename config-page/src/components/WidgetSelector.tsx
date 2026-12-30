@@ -1,7 +1,8 @@
 import React from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { WatchPreview } from './WatchPreview';
-import { useCapabilities, useConfig } from '../context/PebbleConfigContext';
+import { Icon, ICONS } from './Icon';
+import { resolveIsImperial, useCapabilities, useConfig } from '../context/PebbleConfigContext';
 import {
     getPendingPluginPermissions,
     getWidgetOptions,
@@ -295,9 +296,9 @@ const formatWidgetList = (labels: string[]): string => {
 
 export const WidgetSelector: React.FC<{ showPreview?: boolean }> = ({ showPreview = true }) => {
     const capabilities = useCapabilities();
-    const { settings, plugins, pluginPermissions } = useConfig();
+    const { settings, plugins, pluginPermissions, preferredTempUnit } = useConfig();
     const lang = Number(settings.SETTING_LANGUAGE) || 0;
-    const isImperial = Number(settings.SETTING_TEMP_UNIT) === 1;
+    const isImperial = resolveIsImperial(settings.SETTING_TEMP_UNIT, preferredTempUnit);
     const altLabel = String(settings.SETTING_ALT_LABEL || 'TYO');
     const altLabel2 = String(settings.SETTING_ALT_LABEL2 || 'UTC');
     const isRound = capabilities.ROUND && !capabilities.RECT;
@@ -376,12 +377,24 @@ export const WidgetSelector: React.FC<{ showPreview?: boolean }> = ({ showPrevie
                 <div className="widget-permission-warnings" role="status" aria-live="polite">
                     {pendingPermissions.map((item) => {
                         const widgetNames = formatWidgetList(item.widgetLabels);
-                        const verb = item.widgetLabels.length > 1 ? 'require' : 'requires';
+                        const shieldIcon = (
+                            <span className="halite-inline-icon" aria-label="shield icon">
+                                <Icon path={ICONS.SHIELD} />
+                            </span>
+                        );
                         return (
                             <div className="widget-permission-warning" key={item.sourceKey}>
-                                <span>
-                                    <strong>{widgetNames}</strong> {verb} {item.pluginName} permission. You&apos;ll be prompted to allow it in the Pebble app.
-                                </span>
+                                <div className="halite-permission-banner-message">
+                                    <span className="halite-permission-banner-icon" aria-hidden="true">
+                                        <Icon path={ICONS.WARNING} />
+                                    </span>
+                                    <div className="halite-permission-banner-text">
+                                        <strong>{item.pluginName} permission needed.</strong>
+                                        <span>
+                                            Needed for {widgetNames}. Tap the {shieldIcon} at the top of the screen to enable it.
+                                        </span>
+                                    </div>
+                                </div>
                             </div>
                         );
                     })}

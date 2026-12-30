@@ -43,7 +43,7 @@ export const getDefaultSettings = (capabilities: Capabilities): Settings => ({
   SETTING_WIDGET_UPPER_PRIMARY: WIDGETS.CONDITION,
   SETTING_WIDGET_LOWER_PRIMARY: WIDGETS.DATE,
   SETTING_WIDGET_LOWER_SECONDARY: capabilities.HEALTH ? WIDGETS.STEPS : WIDGETS.BATTERY,
-  SETTING_TEMP_UNIT: 0,
+  SETTING_TEMP_UNIT: 2,
   SETTING_LANGUAGE: 0,
   // matches the watch's own defaults (src/c/settings.c)
   SETTING_ALT_ZONE: 'Asia/Tokyo',

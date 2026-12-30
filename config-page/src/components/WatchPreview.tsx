@@ -1,5 +1,5 @@
 import React from 'react';
-import { useCapabilities, useConfig } from '../context/PebbleConfigContext';
+import { resolveIsImperial, useCapabilities, useConfig } from '../context/PebbleConfigContext';
 import { Settings } from '../context/types';
 import { getPreviewForValue } from '../data/widgetTypes';
 
@@ -9,10 +9,11 @@ export interface WatchPreviewProps {
 };
 
 export const WatchPreview: React.FC<WatchPreviewProps> = ({ overrideSettings, isNight = false }) => {
-    const { settings } = useConfig();
+    const { settings, preferredTempUnit } = useConfig();
     const capabilities = useCapabilities();
 
     const effectiveSettings = { ...settings, ...overrideSettings };
+    const isImperial = resolveIsImperial(effectiveSettings.SETTING_TEMP_UNIT, preferredTempUnit);
     const isRound = capabilities.ROUND && !capabilities.RECT;
     const isLarge = capabilities.DISPLAY_200x228 || capabilities.DISPLAY_260x260_ROUND;
     const fontSize = Number(effectiveSettings.SETTING_USE_LARGE_FONTS);
@@ -92,12 +93,12 @@ export const WatchPreview: React.FC<WatchPreviewProps> = ({ overrideSettings, is
                 <div className="halite-watch-preview-content">
                     {effectiveSettings.SETTING_WIDGET_UPPER_SECONDARY && (
                         <div className={`halite-watch-preview-widget ${secondaryWidgetFontClass} upper`} style={{ color: getHex(isNight ? effectiveSettings.SETTING_NIGHT_SUBTEXT_SECONDARY_COLOR : effectiveSettings.SETTING_SUBTEXT_SECONDARY_COLOR) }}>
-                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_UPPER_SECONDARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, Number(effectiveSettings.SETTING_TEMP_UNIT) === 1, altLabel, altLabel2)}
+                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_UPPER_SECONDARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, isImperial, altLabel, altLabel2)}
                         </div>
                     )}
                     {effectiveSettings.SETTING_WIDGET_UPPER_PRIMARY && (
                         <div className="halite-watch-preview-widget primary upper" style={{ color: getHex(isNight ? effectiveSettings.SETTING_NIGHT_SUBTEXT_PRIMARY_COLOR : effectiveSettings.SETTING_SUBTEXT_PRIMARY_COLOR) }}>
-                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_UPPER_PRIMARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, Number(effectiveSettings.SETTING_TEMP_UNIT) === 1, altLabel, altLabel2)}
+                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_UPPER_PRIMARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, isImperial, altLabel, altLabel2)}
                         </div>
                     )}
                     <div className="halite-watch-time" style={{ color: color('SETTING_TIME_COLOR', 'SETTING_NIGHT_TIME_COLOR') }}>
@@ -107,12 +108,12 @@ export const WatchPreview: React.FC<WatchPreviewProps> = ({ overrideSettings, is
                     </div>
                     {effectiveSettings.SETTING_WIDGET_LOWER_PRIMARY && (
                         <div className="halite-watch-preview-widget primary lower" style={{ color: getHex(!isNight ? effectiveSettings.SETTING_SUBTEXT_PRIMARY_COLOR : effectiveSettings.SETTING_NIGHT_SUBTEXT_PRIMARY_COLOR) }}>
-                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_LOWER_PRIMARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, Number(effectiveSettings.SETTING_TEMP_UNIT) === 1, altLabel, altLabel2)}
+                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_LOWER_PRIMARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, isImperial, altLabel, altLabel2)}
                         </div>
                     )}
                     {effectiveSettings.SETTING_WIDGET_LOWER_SECONDARY && (
                         <div className={`halite-watch-preview-widget ${secondaryWidgetFontClass} lower`} style={{ color: getHex(!isNight ? effectiveSettings.SETTING_SUBTEXT_SECONDARY_COLOR : effectiveSettings.SETTING_NIGHT_SUBTEXT_SECONDARY_COLOR) }}>
-                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_LOWER_SECONDARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, Number(effectiveSettings.SETTING_TEMP_UNIT) === 1, altLabel, altLabel2)}
+                            {getPreviewForValue(effectiveSettings.SETTING_WIDGET_LOWER_SECONDARY, Number(effectiveSettings.SETTING_LANGUAGE) || 0, isImperial, altLabel, altLabel2)}
                         </div>
                     )}
                 </div>

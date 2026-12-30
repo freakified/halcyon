@@ -13,6 +13,9 @@ var FALLBACK_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 var activeSubs = {};
 // Latest raw instance arrays keyed by "category/item" -> instance[]
 var cachedPluginInstances = {};
+// Live Pebble preferences/units subscription and cached values
+var preferencesUnitsSub = null;
+var cachedPreferencesUnits = null;
 
 function formatPluginProperty(propValue) {
   if (propValue === null || propValue === undefined) return '--';
@@ -32,7 +35,8 @@ function formatPluginProperty(propValue) {
     var num = propValue.numericValue.value;
     var rounded = Math.round(num * 10) / 10;
     var unit = propValue.numericValue.unit || '';
-    return (String(rounded) + unit).toUpperCase();
+    var sep = /^[A-Za-z]{2,}/.test(unit) ? ' ' : '';
+    return (String(rounded) + sep + unit).toUpperCase();
   }
   if (propValue.boolean && propValue.boolean.value !== undefined && propValue.boolean.value !== null) {
     return propValue.boolean.value ? 'ON' : 'OFF';
@@ -95,6 +99,63 @@ function enumeratePlugins() {
   } catch (e) {
     console.log('Failed to enumerate plugins:', e);
     return [];
+  }
+}
+
+function extractShortText(prop) {
+  if (!prop) return null;
+  if (typeof prop === 'string') return prop;
+  if (prop.shortText && typeof prop.shortText.text === 'string') {
+    return prop.shortText.text;
+  }
+  return null;
+}
+
+function getPreferredTempUnit() {
+  var temp = cachedPreferencesUnits && cachedPreferencesUnits.temperature;
+  if (typeof temp !== 'string') return null;
+  var upper = temp.toUpperCase();
+  if (upper.indexOf('F') !== -1) return 'imperial';
+  if (upper.indexOf('C') !== -1) return 'metric';
+  return null;
+}
+
+function subscribePreferencesUnits(onUpdate) {
+  if (preferencesUnitsSub) return;
+  if (typeof Pebble === 'undefined' || typeof Pebble.subscribeToSource !== 'function') {
+    return;
+  }
+  try {
+    preferencesUnitsSub = Pebble.subscribeToSource({
+      category: 'preferences',
+      item: 'units',
+      properties: ['locale', 'temperature', 'distance', 'wind_speed', 'pressure', 'precipitation', 'clock'],
+      onData: function (envelope) {
+        var instances = envelope && Array.isArray(envelope.instances) ? envelope.instances : [];
+        var props = instances[0] && instances[0].properties ? instances[0].properties : null;
+        if (!props) return;
+
+        var prevImperial = getPreferredTempUnit() === 'imperial';
+        cachedPreferencesUnits = {
+          locale: extractShortText(props.locale),
+          temperature: extractShortText(props.temperature),
+          distance: extractShortText(props.distance),
+          wind_speed: extractShortText(props.wind_speed),
+          pressure: extractShortText(props.pressure),
+          precipitation: extractShortText(props.precipitation),
+          clock: extractShortText(props.clock)
+        };
+        var nextImperial = getPreferredTempUnit() === 'imperial';
+        if (nextImperial !== prevImperial && typeof onUpdate === 'function') {
+          onUpdate(cachedPreferencesUnits);
+        }
+      },
+      onError: function (err) {
+        console.log('Failed to subscribe to preferences/units:', err);
+      }
+    });
+  } catch (e) {
+    console.log('Failed to subscribe to preferences/units:', e);
   }
 }
 
@@ -233,6 +294,11 @@ function formatSourceProperty(key, propName, instance, lang, now) {
       }
     }
   }
+  if (key === 'muninn/stats' && propName === 'daysRemaining') {
+    if (base !== '--' && /^[0-9.]+$/.test(base)) {
+      return base + 'D';
+    }
+  }
   return base;
 }
 
@@ -270,7 +336,10 @@ function syncSubscriptions(formatStrings, onUpdate) {
   Object.keys(requested).forEach(function (key) {
     if (activeSubs[key]) return;
     var req = requested[key];
-    var subProps = req.properties.slice();
+    var subProps = req.properties.filter(function (p) { return p !== '_count'; });
+    if (subProps.length === 0) {
+      subProps.push(key === 'notifications/notification' ? 'app' : 'name');
+    }
     if (key === 'calendar/event') {
       if (subProps.indexOf('all_day') === -1) subProps.push('all_day');
       if (subProps.indexOf('starts_at') === -1) subProps.push('starts_at');
@@ -316,6 +385,13 @@ function substituteTokens(formatStr, lang) {
   PLUGIN_TOKEN_RE.lastIndex = 0;
   return formatStr.replace(PLUGIN_TOKEN_RE, function (_match, category, item, prop) {
     var key = category + '/' + item;
+    if (prop === '_count') {
+      if (!Object.prototype.hasOwnProperty.call(cachedPluginInstances, key)) {
+        return '--';
+      }
+      var list = cachedPluginInstances[key];
+      return String(Array.isArray(list) ? list.length : 0);
+    }
     if (!Object.prototype.hasOwnProperty.call(selectedBySource, key)) {
       selectedBySource[key] = selectInstance(key, cachedPluginInstances[key], now);
     }
@@ -327,6 +403,8 @@ module.exports = {
   syncSubscriptions: syncSubscriptions,
   substituteTokens: substituteTokens,
   enumeratePlugins: enumeratePlugins,
+  subscribePreferencesUnits: subscribePreferencesUnits,
+  getPreferredTempUnit: getPreferredTempUnit,
   queryPermission: querySinglePermission,
   queryPermissions: queryPermissions
 };

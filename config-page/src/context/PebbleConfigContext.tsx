@@ -16,12 +16,24 @@ import {
 } from '../utils/pebbleBridge';
 
 export type ConnectionError = 'load' | 'sync' | null;
+export type PreferredTempUnit = 'metric' | 'imperial' | null;
+
+export const resolveIsImperial = (
+  settingValue: unknown,
+  preferredTempUnit: PreferredTempUnit
+): boolean => {
+  const num = Number(settingValue);
+  if (num === 1) return true;
+  if (num === 0) return false;
+  return preferredTempUnit === 'imperial';
+};
 
 interface ConfigContextType {
   settings: Settings;
   plugins: PluginSummary[];
   pluginPermissions: Record<string, string>;
   appPermissions: Record<string, string>;
+  preferredTempUnit: PreferredTempUnit;
   updateSetting: (key: string, value: unknown) => void;
   updateSettings: (partial: Record<string, unknown>) => void;
   isHydrating: boolean;
@@ -83,6 +95,37 @@ const parseWatchInfo = (): WatchInfo | null => {
   return null;
 };
 
+// Dev-only URL override for previewing permission banners in the browser, e.g.:
+// ?permissions=all | ?permissions=location | ?permissions=weather | ?permissions=location,weather
+const parseDevAppPermissions = (): Record<string, string> => {
+  if (!IS_DEV) return {};
+  try {
+    const raw = new URLSearchParams(window.location.search).get('permissions');
+    if (!raw) return {};
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object') return parsed as Record<string, string>;
+      return {};
+    }
+    const result: Record<string, string> = {};
+    for (const token of trimmed.toLowerCase().split(',').map((s) => s.trim())) {
+      if (token === 'all' || token === 'denied' || token === '1' || token === 'true') {
+        result.Location = 'denied';
+        result['Internet/api.open-meteo.com'] = 'denied';
+      } else if (token === 'location') {
+        result.Location = 'denied';
+      } else if (token === 'weather') {
+        result['Internet/api.open-meteo.com'] = 'denied';
+      }
+    }
+    return result;
+  } catch {
+    console.warn('Failed to parse permissions from URL');
+    return {};
+  }
+};
+
 // The theme selections aren't saved to the watch, so pick whichever
 // theme of each kind the settings belong to
 const applyThemeSelections = (s: Settings, capabilities: Capabilities): Settings => {
@@ -110,7 +153,10 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [isRetrying, setIsRetrying] = useState(false);
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [pluginPermissions, setPluginPermissions] = useState<Record<string, string>>({});
-  const [appPermissions, setAppPermissions] = useState<Record<string, string>>({});
+  const [appPermissions, setAppPermissions] = useState<Record<string, string>>(() =>
+    isDevWithoutBridge ? parseDevAppPermissions() : {}
+  );
+  const [preferredTempUnit, setPreferredTempUnit] = useState<PreferredTempUnit>(null);
 
   const [settings, setSettings] = useState<Settings>(() => {
     const initialCapabilities = evaluateCapabilities(parseWatchInfo());
@@ -174,6 +220,11 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
         state.appPermissions && typeof state.appPermissions === 'object'
           ? state.appPermissions
           : {}
+      );
+      setPreferredTempUnit(
+        state.preferredTempUnit === 'metric' || state.preferredTempUnit === 'imperial'
+          ? state.preferredTempUnit
+          : null
       );
       setSettings(applyThemeSelections(merged, resolvedCapabilities));
       setConnectionError(null);
@@ -335,6 +386,7 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
           plugins,
           pluginPermissions,
           appPermissions,
+          preferredTempUnit,
           updateSetting,
           updateSettings,
           isHydrating,

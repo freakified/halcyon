@@ -287,6 +287,18 @@ function truncateUtf8Bytes(str, maxBytes) {
 
 // ---- Build and send all data to watch ----
 
+function isAutoTempUnit(settings) {
+  var unit = settings && settings.SETTING_TEMP_UNIT;
+  return unit === undefined || unit === null || unit === 2 || unit === '2';
+}
+
+function resolveIsImperial(settings) {
+  var unit = settings && settings.SETTING_TEMP_UNIT;
+  if (unit === 1 || unit === '1') return true;
+  if (unit === 0 || unit === '0') return false;
+  return Plugins.getPreferredTempUnit() === 'imperial';
+}
+
 function sendDataToWatch(onSuccess, onError) {
   var settings = cachedSettings;
   if (!settings) {
@@ -294,7 +306,7 @@ function sendDataToWatch(onSuccess, onError) {
     settings = {};
   }
 
-  var isImperial = (settings.SETTING_TEMP_UNIT === 1);
+  var isImperial = resolveIsImperial(settings);
   var lang = settings.SETTING_LANGUAGE || 0;
   var use24h = cachedIs24h;
   var weather = Weather.isDisplayable(cachedWeather) ? cachedWeather : null;
@@ -490,6 +502,14 @@ Pebble.addEventListener('ready', function (e) {
     localStorage.setItem('halcyonSettings', JSON.stringify(cachedSettings));
   }
 
+  // Follow Pebble system unit preference when weather units are set to Auto
+  Plugins.subscribePreferencesUnits(function () {
+    if (isAutoTempUnit(cachedSettings)) {
+      console.log('Pebble unit preference changed; updating watch');
+      sendDataToWatch();
+    }
+  });
+
   // Subscribe to any plugin sources referenced in the active widget slots
   syncPluginSubscriptions(cachedSettings);
 
@@ -623,6 +643,10 @@ function applyConfigSettings(configData, onDone) {
     }
   });
 
+  if (Object.prototype.hasOwnProperty.call(dict, 'SETTING_TEMP_UNIT')) {
+    dict['SETTING_TEMP_UNIT'] = resolveIsImperial(configData) ? 1 : 0;
+  }
+
   // Reconcile plugin subscriptions before sending widget strings
   syncPluginSubscriptions(configData);
 
@@ -726,7 +750,8 @@ Pebble.addEventListener('configmessage', function (e) {
         settings: getPersistedSettings(),
         plugins: plugins,
         pluginPermissions: results[0],
-        appPermissions: results[1]
+        appPermissions: results[1],
+        preferredTempUnit: Plugins.getPreferredTempUnit()
       });
     });
     return;

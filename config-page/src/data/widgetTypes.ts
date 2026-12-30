@@ -197,11 +197,24 @@ const CURATED_PLUGIN_PRESETS: CuratedPluginPreset[] = [
     category: 'Music',
     requiredProperties: ['music/track.title', 'music/track.artist'],
   },
+  {
+    value: 'NOTIFS: {p:notifications/notification._count}',
+    label: 'Notifications',
+    category: 'Device',
+    requiredProperties: ['notifications/notification.app'],
+  },
+  {
+    value: '{p:muninn/stats.daysRemaining}',
+    label: 'Battery Days Left (Muninn)',
+    category: 'Device',
+    requiredProperties: ['muninn/stats.daysRemaining'],
+  },
 ];
 
 const humanizeSlug = (slug: string): string =>
   slug
-    .split(/[_-]+/)
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_-\s]+/)
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
@@ -248,6 +261,13 @@ export const getPluginWidgetTokens = (plugins: PluginSummary[]): WidgetToken[] =
       const multiItem = visibleItems.length > 1;
 
       for (const item of visibleItems) {
+        if (source.category === 'notifications' && item === 'notification') {
+          const countToken = '{p:notifications/notification._count}';
+          if (!seen.has(countToken)) {
+            seen.add(countToken);
+            tokens.push({ token: countToken, label: 'Count', category: categoryLabel });
+          }
+        }
         for (const [propName] of propEntries) {
           const token = `{p:${source.category}/${item}.${propName}}`;
           if (seen.has(token)) continue;

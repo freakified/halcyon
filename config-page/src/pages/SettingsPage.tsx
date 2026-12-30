@@ -1,5 +1,5 @@
 import React from 'react';
-import { useConfig, useCapabilities } from '../context/PebbleConfigContext';
+import { useConfig, useCapabilities, resolveIsImperial } from '../context/PebbleConfigContext';
 import {
   Page,
   Section,
@@ -37,7 +37,8 @@ const formatWidgetList = (labels: string[]): string => {
 };
 
 export const SettingsPage: React.FC = () => {
-  const { settings, updateSetting, plugins, pluginPermissions, appPermissions } = useConfig();
+  const { settings, updateSetting, plugins, pluginPermissions, appPermissions, preferredTempUnit } =
+    useConfig();
   const capabilities = useCapabilities();
   const useGps = !!settings.SETTING_USE_GPS_LOCATION;
   const locationPerm = appPermissions.Location;
@@ -59,7 +60,7 @@ export const SettingsPage: React.FC = () => {
   const pendingPluginPermissions = React.useMemo(() => {
     if (plugins.length === 0) return [];
     const lang = Number(settings.SETTING_LANGUAGE) || 0;
-    const isImperial = Number(settings.SETTING_TEMP_UNIT) === 1;
+    const isImperial = resolveIsImperial(settings.SETTING_TEMP_UNIT, preferredTempUnit);
     const altLabel = String(settings.SETTING_ALT_LABEL || 'TYO');
     const altLabel2 = String(settings.SETTING_ALT_LABEL2 || 'UTC');
     const options = getWidgetOptions(lang, capabilities, isImperial, altLabel, altLabel2, plugins);
@@ -74,6 +75,7 @@ export const SettingsPage: React.FC = () => {
     capabilities,
     pluginPermissions,
     plugins,
+    preferredTempUnit,
     settings.SETTING_ALT_LABEL,
     settings.SETTING_ALT_LABEL2,
     settings.SETTING_LANGUAGE,
@@ -94,7 +96,7 @@ export const SettingsPage: React.FC = () => {
     if (showLocationPermissionWarning) {
       items.push({
         key: 'location',
-        title: 'Location permission is off.',
+        title: 'Location permission needed.',
         description: (
           <>
             Needed for {weatherWidgetSelected ? 'weather and sunrise/sunset' : 'sunrise and sunset'}{' '}
@@ -102,13 +104,12 @@ export const SettingsPage: React.FC = () => {
             location.
           </>
         ),
-        targetSectionId: 'section-location',
       });
     }
     if (weatherWidgetSelected && showWeatherPermissionWarning) {
       items.push({
         key: 'weather-internet',
-        title: 'Internet access permission is off.',
+        title: 'Internet access permission needed.',
         description: (
           <>
             Tap the {shieldIcon} at the top of the screen to enable access to api.open-meteo.com in
@@ -120,7 +121,7 @@ export const SettingsPage: React.FC = () => {
     for (const item of pendingPluginPermissions) {
       items.push({
         key: `plugin-${item.sourceKey}`,
-        title: `${item.pluginName} permission is off.`,
+        title: `${item.pluginName} permission needed.`,
         description: (
           <>
             Needed for {formatWidgetList(item.widgetLabels)}. Tap the {shieldIcon} at the top of the
@@ -368,6 +369,15 @@ export const SettingsPage: React.FC = () => {
             label="Weather Units"
             messageKey="SETTING_TEMP_UNIT"
             options={[
+              {
+                label:
+                  preferredTempUnit === 'imperial'
+                    ? 'Auto (Pebble: Imperial)'
+                    : preferredTempUnit === 'metric'
+                      ? 'Auto (Pebble: Metric)'
+                      : 'Auto (Use Pebble setting)',
+                value: 2,
+              },
               { label: 'Metric (Celsius, KM/H)', value: 0 },
               { label: 'Imperial (Fahrenheit, MPH)', value: 1 },
             ]}

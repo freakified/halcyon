@@ -50,6 +50,7 @@ export interface PkjsStateResponse {
   plugins?: PluginSummary[];
   pluginPermissions?: Record<string, string>;
   appPermissions?: Record<string, string>;
+  preferredTempUnit?: 'metric' | 'imperial' | null;
   error?: string;
 }
 
