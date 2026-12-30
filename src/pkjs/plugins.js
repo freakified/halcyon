@@ -7,6 +7,7 @@ var Languages = require('./languages');
 
 var PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)\}/g;
 var CALENDAR_MAX_DAYS_AHEAD = 7;
+var CALENDAR_FULL_DAY_MIN_SECONDS = 23 * 3600 + 55 * 60; // 23h 55m
 var FALLBACK_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 // Active subscriptions keyed by "category/item"
@@ -222,20 +223,46 @@ function queryPermissions(plugins) {
   });
 }
 
+function getTimestampDate(prop) {
+  var ts = prop && prop.timestamp && prop.timestamp.value;
+  if (typeof ts !== 'number' || !isFinite(ts)) return null;
+  return new Date(ts * 1000);
+}
+
 function isAllDayCalendarEvent(instance) {
   var props = instance && instance.properties;
   if (!props) return false;
   if (props.all_day && props.all_day.boolean && props.all_day.boolean.value === true) {
     return true;
   }
-  return props.all_day === true;
+  if (props.all_day === true) {
+    return true;
+  }
+  var startTs = props.starts_at && props.starts_at.timestamp && props.starts_at.timestamp.value;
+  var endTs = props.ends_at && props.ends_at.timestamp && props.ends_at.timestamp.value;
+  if (typeof startTs === 'number' && isFinite(startTs) && typeof endTs === 'number' && isFinite(endTs)) {
+    if (endTs - startTs >= CALENDAR_FULL_DAY_MIN_SECONDS) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function getCalendarEventDate(instance) {
   var props = instance && instance.properties;
-  var ts = props && props.starts_at && props.starts_at.timestamp && props.starts_at.timestamp.value;
-  if (typeof ts !== 'number' || !isFinite(ts)) return null;
-  return new Date(ts * 1000);
+  return props ? getTimestampDate(props.starts_at) : null;
+}
+
+function formatClockTime(date, use24h) {
+  var h = date.getHours();
+  var m = date.getMinutes();
+  var mm = (m < 10 ? '0' : '') + m;
+  if (use24h) {
+    return h + ':' + mm;
+  }
+  var ampm = h >= 12 ? 'PM' : 'AM';
+  var h12 = h % 12 || 12;
+  return h12 + ':' + mm + ampm;
 }
 
 function getCalendarDayDiff(eventDate, now) {
@@ -263,11 +290,15 @@ function getShortDayName(date, lang) {
 function selectInstance(key, instances, now) {
   if (!instances || instances.length === 0) return null;
   if (key === 'calendar/event') {
+    var nowMs = now.getTime();
     for (var i = 0; i < instances.length; i++) {
       if (isAllDayCalendarEvent(instances[i])) continue;
       var eventDate = getCalendarEventDate(instances[i]);
-      if (eventDate && getCalendarDayDiff(eventDate, now) >= CALENDAR_MAX_DAYS_AHEAD) {
-        continue;
+      if (eventDate) {
+        if (eventDate.getTime() < nowMs) continue;
+        if (getCalendarDayDiff(eventDate, now) >= CALENDAR_MAX_DAYS_AHEAD) {
+          continue;
+        }
       }
       return instances[i];
     }
@@ -276,14 +307,21 @@ function selectInstance(key, instances, now) {
   return instances[0];
 }
 
-function formatSourceProperty(key, propName, instance, lang, now) {
+function formatSourceProperty(key, propName, instance, lang, now, use24h) {
   var props = instance && instance.properties;
   if (!props || props[propName] === undefined || props[propName] === null) {
     return '--';
   }
-  var base = formatPluginProperty(props[propName]);
+  var base;
   if (key === 'calendar/event' && (propName === 'starts_at' || propName === 'ends_at')) {
-    base = base.replace(/^0([1-9]:)/, '$1');
+    var propDate = getTimestampDate(props[propName]);
+    if (propDate) {
+      base = formatClockTime(propDate, use24h);
+    } else {
+      base = formatPluginProperty(props[propName]).replace(/^0([1-9]:)/, '$1');
+    }
+  } else {
+    base = formatPluginProperty(props[propName]);
   }
   if (key === 'calendar/event' && propName === 'starts_at') {
     var eventDate = getCalendarEventDate(instance);
@@ -343,6 +381,7 @@ function syncSubscriptions(formatStrings, onUpdate) {
     if (key === 'calendar/event') {
       if (subProps.indexOf('all_day') === -1) subProps.push('all_day');
       if (subProps.indexOf('starts_at') === -1) subProps.push('starts_at');
+      if (subProps.indexOf('ends_at') === -1) subProps.push('ends_at');
     }
     console.log('Subscribing to plugin source ' + key + ' (' + subProps.join(', ') + ')');
 
@@ -376,7 +415,7 @@ function syncSubscriptions(formatStrings, onUpdate) {
 /**
  * Replaces {p:category/item.property} tokens in a widget format string using cached plugin data.
  */
-function substituteTokens(formatStr, lang) {
+function substituteTokens(formatStr, lang, use24h) {
   if (!formatStr || formatStr.indexOf('{p:') === -1) return formatStr;
 
   var now = new Date();
@@ -395,7 +434,7 @@ function substituteTokens(formatStr, lang) {
     if (!Object.prototype.hasOwnProperty.call(selectedBySource, key)) {
       selectedBySource[key] = selectInstance(key, cachedPluginInstances[key], now);
     }
-    return formatSourceProperty(key, prop, selectedBySource[key], lang, now);
+    return formatSourceProperty(key, prop, selectedBySource[key], lang, now, use24h);
   });
 }
 

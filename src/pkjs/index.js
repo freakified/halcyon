@@ -251,7 +251,7 @@ function applyJsTokens(formatStr, weather, solar, isImperial, use24h, lang) {
   });
 
   // Pebble Plugin token substitution {p:category/item.property}
-  result = Plugins.substituteTokens(result, lang);
+  result = Plugins.substituteTokens(result, lang, use24h);
 
   return result;
 }
