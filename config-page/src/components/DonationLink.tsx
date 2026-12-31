@@ -94,8 +94,8 @@ export const DonationLink: React.FC = () => {
                 </div>
                 <div className="halite-import-content">
                   <p className="halite-donation-modal-text">
-                    Thank you for considering donating! Config pages can no longer directly open links, so please copy the link below and
-                    open it in your favorite browser:
+                    Thank you for considering donating! Please copy the link below and
+                    open it in your favorite browser to donate:
                   </p>
                   <div className="halite-donation-url-row">
                     <input
