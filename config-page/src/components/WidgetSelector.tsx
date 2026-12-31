@@ -30,8 +30,11 @@ const compareLabels = (a: string, b: string) =>
     a.localeCompare(b, undefined, { sensitivity: 'base' });
 
 const compareCategories = (a: string, b: string) => {
+    if (a === b) return 0;
     if (a === 'Custom') return 1;
     if (b === 'Custom') return -1;
+    if (a === 'Third Party') return 1;
+    if (b === 'Third Party') return -1;
     return compareLabels(a, b);
 };
 

@@ -146,7 +146,7 @@ export const SettingsPage: React.FC = () => {
         description: (
           <>
             Tap the {shieldIcon} at the top of the screen to enable access to api.open-meteo.com in
-            order to fetch weather data.
+            order to fetch weather data, or disable weather widgets.
           </>
         ),
       });
@@ -410,6 +410,7 @@ export const SettingsPage: React.FC = () => {
           onExport={savedWidgetThemes.exportTheme}
           onSelectTheme={(id) => updateSetting('SETTING_WIDGET_THEME', id)}
           importTitle={WIDGET_THEMES.importTitle}
+          customizeIcon={ICONS.EDIT}
         />
         {/* the panel above already previews the live widgets */}
         {settings.SETTING_WIDGET_THEME === 'custom' && <WidgetSelector showPreview={false} />}

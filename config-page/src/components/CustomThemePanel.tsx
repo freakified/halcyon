@@ -27,6 +27,8 @@ interface CustomThemePanelProps {
   onSelectTheme: (themeId: string) => void;
   /** Heading of the import dialog */
   importTitle?: string;
+  /** Icon path for the Customize button */
+  customizeIcon?: string;
 }
 
 export const CustomThemePanel: React.FC<CustomThemePanelProps> = ({
@@ -39,6 +41,7 @@ export const CustomThemePanel: React.FC<CustomThemePanelProps> = ({
   onExport,
   onSelectTheme,
   importTitle,
+  customizeIcon = ICONS.PALETTE,
 }) => {
   const { settings } = useConfig();
   const capabilities = useCapabilities();
@@ -110,7 +113,7 @@ export const CustomThemePanel: React.FC<CustomThemePanelProps> = ({
         {!isCustom && (
           <>
             <Button className="halite-custom-action-btn" onPress={() => onSelectTheme('custom')}>
-              <Icon path={ICONS.PALETTE} />
+              <Icon path={customizeIcon} />
               Customize
             </Button>
             <Button className="halite-custom-action-btn" onPress={handleShare}>
