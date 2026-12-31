@@ -101,8 +101,19 @@ function getActiveWidgetFormats(settings) {
   });
 }
 
+var PLUGIN_SEND_DEBOUNCE_MS = 150;
+var pluginSendTimer = null;
+
+function schedulePluginSend() {
+  if (pluginSendTimer) clearTimeout(pluginSendTimer);
+  pluginSendTimer = setTimeout(function () {
+    pluginSendTimer = null;
+    sendDataToWatch();
+  }, PLUGIN_SEND_DEBOUNCE_MS);
+}
+
 function syncPluginSubscriptions(settings) {
-  Plugins.syncSubscriptions(getActiveWidgetFormats(settings), sendDataToWatch);
+  Plugins.syncSubscriptions(getActiveWidgetFormats(settings), schedulePluginSend);
 }
 
 function settingsUseWeather(settings) {
@@ -314,7 +325,9 @@ function resolveIsImperial(settings) {
   return Plugins.getPreferredTempUnit() === 'imperial';
 }
 
-function sendDataToWatch(onSuccess, onError, forcePluginSlots) {
+var lastSentPayloadJson = null;
+
+function sendDataToWatch(onSuccess, onError, forcePluginSlots, forceSend) {
   var settings = cachedSettings;
   if (!settings) {
     console.log('No settings cached yet, using defaults');
@@ -368,11 +381,19 @@ function sendDataToWatch(onSuccess, onError, forcePluginSlots) {
   // Send temp unit setting
   msg['SETTING_TEMP_UNIT'] = isImperial ? 1 : 0;
 
-  console.log('Sending to watch: ' + JSON.stringify(msg));
+  var payloadJson = JSON.stringify(msg);
+  if (!forceSend && payloadJson === lastSentPayloadJson) {
+    console.log('Watch data unchanged; skipping AppMessage');
+    if (typeof onSuccess === 'function') onSuccess();
+    return;
+  }
+
+  console.log('Sending to watch: ' + payloadJson);
 
   try {
     Pebble.sendAppMessage(msg,
       function () {
+        lastSentPayloadJson = payloadJson;
         console.log('Data sent to watch successfully');
         if (typeof onSuccess === 'function') onSuccess();
       },
@@ -396,8 +417,17 @@ function sendDataToWatch(onSuccess, onError, forcePluginSlots) {
 // JS timers can be killed by the phone suspending PKJS, so we still rely on
 // the watch's heartbeat as the ultimate floor — backoff is best-effort.
 var RETRY_DELAYS_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+var SOLAR_CACHE_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 var retryAttempt = 0;
 var retryTimer = null;
+var locationFetchInFlight = false;
+
+function isSolarFresh(solar) {
+  if (!solar || !solar.computedAt) return false;
+  var now = new Date();
+  if ((now.getTime() - solar.computedAt) > SOLAR_CACHE_MAX_AGE_MS) return false;
+  return solar.date === now.toDateString();
+}
 
 function scheduleRetry(reason) {
   if (retryAttempt >= RETRY_DELAYS_MS.length) {
@@ -410,7 +440,7 @@ function scheduleRetry(reason) {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = setTimeout(function () {
     retryTimer = null;
-    getLocation();
+    getLocation(true);
   }, delay);
 }
 
@@ -423,6 +453,7 @@ function resetBackoff() {
 }
 
 function locationError(err) {
+  locationFetchInFlight = false;
   console.log('Location error: ' + err.message);
   // Still send what we have: alternate time zone offsets don't depend on
   // location, and must keep up with DST changes
@@ -435,31 +466,37 @@ function locationSuccess(pos) {
   var lng = pos.coords.longitude;
 
   // Calculate sunrise/sunset on the JS side
-  var times = SunCalc.getTimes(new Date(), lat, lng);
+  var now = new Date();
+  var times = SunCalc.getTimes(now, lat, lng);
   var solar = {
     sunriseMinute: times.sunrise.getHours() * 60 + times.sunrise.getMinutes(),
-    sunsetMinute: times.sunset.getHours() * 60 + times.sunset.getMinutes()
+    sunsetMinute: times.sunset.getHours() * 60 + times.sunset.getMinutes(),
+    computedAt: now.getTime(),
+    date: now.toDateString()
   };
   cachedSolar = solar;
   localStorage.setItem('halcyonSolar', JSON.stringify(solar));
   console.log('Solar: sunrise=' + solar.sunriseMinute + ', sunset=' + solar.sunsetMinute);
 
-  // Send to watch immediately (even before weather)
-  sendDataToWatch();
-
   if (!settingsUseWeather(cachedSettings)) {
+    locationFetchInFlight = false;
     console.log('No weather widgets configured; skipping weather fetch');
     resetBackoff();
+    sendDataToWatch();
     return;
   }
 
   Weather.fetch(lat, lng,
     function (data) {
+      locationFetchInFlight = false;
       cachedWeather = data;
       resetBackoff();
       sendDataToWatch();
     },
     function (reason) {
+      locationFetchInFlight = false;
+      // Weather failed, still send updated solar / alt-tz data
+      sendDataToWatch();
       scheduleRetry('weather: ' + reason);
     }
   );
@@ -485,7 +522,28 @@ function getLocationKey(settings) {
   return manual ? manual.lat + ',' + manual.lng : 'gps';
 }
 
-function getLocation() {
+function getLocation(force) {
+  if (locationFetchInFlight && !force) {
+    console.log('Location/weather fetch already in flight; skipping duplicate');
+    return;
+  }
+
+  if (!force) {
+    var needsWeather = settingsUseWeather(cachedSettings);
+    if (needsWeather && Weather.isFresh(cachedWeather) && isSolarFresh(cachedSolar)) {
+      console.log('Cached weather and solar are fresh; skipping fetch');
+      sendDataToWatch();
+      return;
+    }
+    if (!needsWeather && isSolarFresh(cachedSolar)) {
+      console.log('Cached solar is fresh and weather unused; skipping location');
+      sendDataToWatch();
+      return;
+    }
+  }
+
+  locationFetchInFlight = true;
+
   var manual = getManualLocation(cachedSettings);
   if (manual) {
     console.log('Using manual location: ' + manual.lat + ',' + manual.lng);
@@ -496,7 +554,7 @@ function getLocation() {
   navigator.geolocation.getCurrentPosition(
     locationSuccess,
     locationError,
-    { timeout: 15000, maximumAge: 10 * 60 * 1000 }
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 30 * 60 * 1000 }
   );
 }
 
@@ -504,6 +562,7 @@ function getLocation() {
 
 Pebble.addEventListener('ready', function (e) {
   console.log('PebbleKit JS ready');
+  lastSentPayloadJson = null;
 
   // Restore cached weather/solar from previous session
   cachedWeather = Weather.restore();
@@ -533,12 +592,8 @@ Pebble.addEventListener('ready', function (e) {
   // Subscribe to any plugin sources referenced in the active widget slots
   syncPluginSubscriptions(cachedSettings);
 
-  // If we have cached data, send it immediately so the watch has something
-  // (uses defaults if no settings configured yet)
-  sendDataToWatch();
-
-  // Then kick off a fresh location + weather fetch
-  getLocation();
+  // Kick off location + weather fetch (or send fresh cached data immediately)
+  getLocation(false);
 });
 
 // ---- Watch-initiated heartbeat ----
@@ -700,9 +755,10 @@ function applyConfigSettings(configData, onDone) {
     if (locationChanged) {
       console.log('Location setting changed; refetching');
       cachedWeather = null;
+      cachedSolar = null;
       Weather.clear();
       resetBackoff();
-      getLocation();
+      getLocation(true);
     }
     if (typeof onDone === 'function') {
       var cb = onDone;
@@ -716,6 +772,7 @@ function applyConfigSettings(configData, onDone) {
     sendDataToWatch(
       function () { finish(null); },
       function (e) { finish(e || 'Failed to send widget data to watch'); },
+      true,
       true
     );
   };
@@ -772,7 +829,7 @@ function handlePermissionChanges(nextPerms) {
     if (locationGranted || weatherGranted) {
       console.log('Permission granted; refreshing location/weather');
       resetBackoff();
-      getLocation();
+      getLocation(true);
     }
   }
   lastAppPermissions = nextPerms;

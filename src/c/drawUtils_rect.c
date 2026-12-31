@@ -242,6 +242,18 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
   }
 }
 
+GPoint drawUtils_get_sun_position(GRect bounds, int hour, int minute) {
+  GRect sunBounds =
+      GRect(bounds.origin.x + SUN_INSET, bounds.origin.y + SUN_INSET,
+            bounds.size.w - SUN_INSET * 2, bounds.size.h - SUN_INSET * 2);
+  GRect pipRect =
+      GRect(bounds.origin.x + EDGE_THICKNESS, bounds.origin.y + EDGE_THICKNESS,
+            bounds.size.w - EDGE_THICKNESS * 2 - 1,
+            bounds.size.h - EDGE_THICKNESS * 2 - 1);
+  int shiftedMinute = ((hour + 15) % 24) * 60 + minute;
+  return get_track_position(shiftedMinute, sunBounds, pipRect);
+}
+
 void draw_ring_layer(Layer *layer, GContext *ctx) {
   currentTheme = getCurrentColorTheme();
   GRect bounds = layer_get_bounds(layer);
@@ -250,10 +262,6 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   GRect innerBounds =
       GRect(bounds.origin.x + thickness / 2, bounds.origin.y + thickness / 2,
             bounds.size.w - thickness, bounds.size.h - thickness);
-
-  GRect sunBounds =
-      GRect(bounds.origin.x + SUN_INSET, bounds.origin.y + SUN_INSET,
-            bounds.size.w - SUN_INSET * 2, bounds.size.h - SUN_INSET * 2);
 
   // the pip rect, in this layer's coordinates (see draw_center_layer)
   GRect pipRect =
@@ -280,11 +288,8 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
 
   // Get time and sun position
   struct tm *timeInfo = getCurrentTime();
-
-  // Shift time by 15 hours so that it starts at the bottom
-  int shiftedMinute = ((timeInfo->tm_hour + 15) % 24) * 60 + timeInfo->tm_min;
-
-  GPoint sunPos = get_track_position(shiftedMinute, sunBounds, pipRect);
+  GPoint sunPos =
+      drawUtils_get_sun_position(bounds, timeInfo->tm_hour, timeInfo->tm_min);
 
   // Apply the same 15-hour shift to the sunrise and sunset times
   int shiftedSunriseMinute =

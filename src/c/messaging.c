@@ -4,11 +4,14 @@
 #include <pebble.h>
 
 void (*message_processed_callback)(void);
+void (*request_sent_callback)(void);
 void (*request_failed_callback)(void);
 
 void messaging_init(void (*processed_callback)(void),
+                    void (*sent_callback)(void),
                     void (*failed_callback)(void)) {
   message_processed_callback = processed_callback;
+  request_sent_callback = sent_callback;
   request_failed_callback = failed_callback;
 
   // Register callbacks
@@ -380,7 +383,7 @@ void outbox_failed_callback(DictionaryIterator *iterator,
 }
 
 void outbox_sent_callback(DictionaryIterator *iterator, void *context) {
-  // APP_LOG(APP_LOG_LEVEL_INFO, "Outbox send success!");
+  if (request_sent_callback) request_sent_callback();
 }
 
 void messaging_request_update() {

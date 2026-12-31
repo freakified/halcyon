@@ -18,6 +18,7 @@
 #define UPDATE_REQUEST_INTERVAL_MS (30 * 60 * 1000) // 30 minutes
 #define UPDATE_REQUEST_INITIAL_DELAY_MS (3 * 1000)   // 3 seconds after startup
 #define UPDATE_REQUEST_RETRY_MS (30 * 1000)          // first retry after outbox fail
+#define LAST_UPDATE_TIME_PERSIST_KEY 52
 
 // windows and layers
 static Window *mainWindow;
@@ -38,8 +39,22 @@ static AppTimer *s_update_request_timer = NULL;
 // phone doesn't wake the watch every 30 seconds all day
 static uint32_t s_retry_delay_ms = UPDATE_REQUEST_RETRY_MS;
 
-// When the phone last sent us data, so a reconnect knows if it's stale
+// When the phone last answered or received a heartbeat (persisted across reloads)
 static time_t s_last_update_time = 0;
+
+// Cached render state to skip unnecessary layer redraws on minute ticks
+static bool s_has_drawn = false;
+static bool s_last_is_night = false;
+static GColor s_last_window_bg;
+static GPoint s_last_sun_pos = {-1, -1};
+static int s_last_status_state = -1;
+
+// Bitmask of widget slots containing "{hr}", and current health subscription state
+static uint8_t s_hr_slot_mask = 0;
+#if defined(PBL_HEALTH)
+static bool s_health_subscribed = false;
+static void health_handler(HealthEventType event, void *context);
+#endif
 
 // ============================================================
 // Slot descriptor — one per visible row in the layout
@@ -98,8 +113,28 @@ static char widgetTextUP[WIDGET_TEXT_LEN]; // upper primary
 static char widgetTextLP[WIDGET_TEXT_LEN]; // lower primary
 static char widgetTextLS[WIDGET_TEXT_LEN]; // lower secondary
 
-// Whether any slot shows heart rate; if not, heart rate events are ignored
-static bool s_widgets_use_hr = false;
+static void update_hr_subscription(void) {
+  s_hr_slot_mask = 0;
+  if (strstr(globalSettings.widgetUpperSecondary, "{hr}"))
+    s_hr_slot_mask |= (1 << 0);
+  if (strstr(globalSettings.widgetUpperPrimary, "{hr}"))
+    s_hr_slot_mask |= (1 << 1);
+  if (strstr(globalSettings.widgetLowerPrimary, "{hr}"))
+    s_hr_slot_mask |= (1 << 2);
+  if (strstr(globalSettings.widgetLowerSecondary, "{hr}"))
+    s_hr_slot_mask |= (1 << 3);
+
+#if defined(PBL_HEALTH)
+  bool use_hr = (s_hr_slot_mask != 0);
+  if (use_hr && !s_health_subscribed) {
+    health_service_events_subscribe(health_handler, NULL);
+    s_health_subscribed = true;
+  } else if (!use_hr && s_health_subscribed) {
+    health_service_events_unsubscribe();
+    s_health_subscribed = false;
+  }
+#endif
+}
 
 // Renders one slot into its buffer; returns true if the text changed
 static bool update_widget_slot(const char *format, char *buf) {
@@ -121,11 +156,6 @@ static bool update_widget_slot(const char *format, char *buf) {
 
 // Returns true if any slot's text changed
 static bool update_widget_text(void) {
-  s_widgets_use_hr = strstr(globalSettings.widgetUpperSecondary, "{hr}") ||
-                     strstr(globalSettings.widgetUpperPrimary, "{hr}") ||
-                     strstr(globalSettings.widgetLowerPrimary, "{hr}") ||
-                     strstr(globalSettings.widgetLowerSecondary, "{hr}");
-
   bool changed = false;
   changed |= update_widget_slot(globalSettings.widgetUpperSecondary,
                                 widgetTextUS);
@@ -141,13 +171,7 @@ static bool update_widget_text(void) {
 static void draw_center_text(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
   uint8_t fontSize = globalSettings.widgetFontSize;
-
-  bool useNightColors = false;
-  if (globalSettings.useNightTheme) {
-    struct tm *timeInfo = getCurrentTime();
-    int currentMinutes = timeInfo->tm_hour * 60 + timeInfo->tm_min;
-    useNightColors = isNightTime(currentMinutes);
-  }
+  ColorTheme theme = getCurrentColorTheme();
 
   // ---- Font selection ----
   GFont time_font = fonts_get_system_font(FONT_TIME);
@@ -189,13 +213,9 @@ static void draw_center_text(Layer *layer, GContext *ctx) {
   }
 
   // ---- Color selection ----
-  GColor timeColor =
-      useNightColors ? globalSettings.nightTimeColor : globalSettings.timeColor;
-  GColor primaryColor = useNightColors ? globalSettings.nightSubtextPrimaryColor
-                                       : globalSettings.subtextPrimaryColor;
-  GColor secondaryColor = useNightColors
-                              ? globalSettings.nightSubtextSecondaryColor
-                              : globalSettings.subtextSecondaryColor;
+  GColor timeColor = theme.timeColor;
+  GColor primaryColor = theme.subtextPrimaryColor;
+  GColor secondaryColor = theme.subtextSecondaryColor;
 
   // ---- Build ordered slot list (top to bottom) ----
   // We use a fixed-size array and fill only active (non-empty) slots.
@@ -312,40 +332,42 @@ static void quickViewLayerReposition() {
   layer_set_frame(infoLayer, GRect(0, centerFrame.origin.y, full_bounds.size.w,
                                    centerFrame.size.h));
 
-  // Mark everything as dirty to redraw
+  // Reset cached sun position since bounds changed, and mark everything dirty
+  s_last_sun_pos = GPoint(-1, -1);
   layer_mark_dirty(ringLayer);
   layer_mark_dirty(centerLayer);
   layer_mark_dirty(infoLayer);
 }
 
-static void update_clock() {
-  Settings_updateDynamicSettings();
-
+static void update_clock(bool force_full_redraw) {
   struct tm *timeInfo = getCurrentTime();
+  int currentMinutes = timeInfo->tm_hour * 60 + timeInfo->tm_min;
 
   // set time string
+  char newTimeText[TIME_STR_LEN];
   if (clock_is_24h_style() && !FORCE_12H) {
-    strftime(timeText, TIME_STR_LEN, "%H:%M", timeInfo);
+    strftime(newTimeText, TIME_STR_LEN, "%H:%M", timeInfo);
   } else {
-    strftime(timeText, TIME_STR_LEN, "%I:%M", timeInfo);
+    strftime(newTimeText, TIME_STR_LEN, "%I:%M", timeInfo);
   }
 
   if (!globalSettings.showLeadingZero) {
-    if (timeText[0] == '0') {
+    if (newTimeText[0] == '0') {
       for (int i = 0; i < TIME_STR_LEN - 1; i++) {
-        timeText[i] = timeText[i + 1];
+        newTimeText[i] = newTimeText[i + 1];
       }
     }
+  }
+
+  bool time_changed = (strcmp(newTimeText, timeText) != 0);
+  if (time_changed) {
+    strcpy(timeText, newTimeText);
   }
 
   // Re-parse widget format strings into static buffers; the layer update
   // callback only reads them, so redraws (e.g. obstruction animations) don't
   // re-parse on every frame.
-  update_widget_text();
-
-  // ensure colors are updated based on settings
-  window_set_background_color(mainWindow,
-                              getCurrentColorTheme().ringStrokeColor);
+  bool widgets_changed = update_widget_text();
 
   // if sunrise/sunset has not yet been calculated, do that
   if (currentSolarInfo.sunriseMinute == DEFAULT_SUNRISE_TIME &&
@@ -353,25 +375,67 @@ static void update_clock() {
     solarUtils_recalculateSolarData();
   }
 
-  // redraw solar ring layer
-  layer_mark_dirty(ringLayer);
-  layer_mark_dirty(centerLayer);
+  bool is_night = globalSettings.useNightTheme && isNightTime(currentMinutes);
+  Settings_updateTheme(currentMinutes);
+  ColorTheme theme = getCurrentColorTheme();
 
-  // quiet time can toggle between ticks
-  StatusBar_redraw();
+  bool theme_changed =
+      force_full_redraw || !s_has_drawn || (is_night != s_last_is_night);
+
+  // Only update window background color when it actually changes
+  if (!s_has_drawn ||
+      !gcolor_equal(s_last_window_bg, theme.ringStrokeColor)) {
+    window_set_background_color(mainWindow, theme.ringStrokeColor);
+    s_last_window_bg = theme.ringStrokeColor;
+  }
+
+  if (theme_changed) {
+    layer_mark_dirty(centerLayer);
+  }
+
+  if (theme_changed || time_changed || widgets_changed) {
+    layer_mark_dirty(infoLayer);
+  }
+
+  // Only redraw the ring when the sun actually moves a pixel, status changes,
+  // or the theme/settings change (~2/3 of minute ticks don't move the sun)
+  GPoint sun_pos = drawUtils_get_sun_position(
+      layer_get_bounds(ringLayer), timeInfo->tm_hour, timeInfo->tm_min);
+  int status_state = StatusBar_get_state();
+  if (theme_changed || sun_pos.x != s_last_sun_pos.x ||
+      sun_pos.y != s_last_sun_pos.y || status_state != s_last_status_state) {
+    layer_mark_dirty(ringLayer);
+    s_last_sun_pos = sun_pos;
+    s_last_status_state = status_state;
+  }
+
+  s_last_is_night = is_night;
+  s_has_drawn = true;
+}
+
+static void record_update_time(void) {
+  time_t now = time(NULL);
+  bool should_persist =
+      (s_last_update_time == 0) || (now - s_last_update_time >= 60);
+  s_last_update_time = now;
+  if (should_persist) {
+    persist_write_int(LAST_UPDATE_TIME_PERSIST_KEY, (int32_t)s_last_update_time);
+  }
 }
 
 // settings might have changed, so recalculate solar data and refresh screen
 void onSettingsChanged() {
   // the phone answered, so stop backing off
   s_retry_delay_ms = UPDATE_REQUEST_RETRY_MS;
-  s_last_update_time = time(NULL);
+  record_update_time();
 
+  refreshCurrentTime();
+  update_hr_subscription();
   solarUtils_recalculateSolarData();
 
   APP_LOG(APP_LOG_LEVEL_INFO, "I guess settings changed");
 
-  update_clock();
+  update_clock(true);
 }
 
 // Event fires frequently, while obstruction is appearing or disappearing
@@ -426,7 +490,8 @@ static void main_window_load(Window *window) {
   quickViewLayerReposition();
 
   // make sure the time is displayed from the start
-  update_clock();
+  refreshCurrentTime();
+  update_clock(true);
 }
 
 static void main_window_unload(Window *window) {
@@ -435,18 +500,40 @@ static void main_window_unload(Window *window) {
   layer_destroy(ringLayer);
   layer_destroy(infoLayer);
   layer_destroy(centerLayer);
+  layer_destroy(shiftingLayer);
 }
 
 static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
-  update_clock();
+  setCurrentTime(tick_time);
+  if (units_changed & HOUR_UNIT) {
+    Settings_updateDynamicSettings();
+  }
+  update_clock(false);
 }
 
 #if defined(PBL_HEALTH)
 static void health_handler(HealthEventType event, void *context) {
-  // heart rate updates come often during activity; only redraw if a widget
-  // shows it and the displayed value actually changed
-  if (event == HealthEventHeartRateUpdate && s_widgets_use_hr &&
-      update_widget_text()) {
+  // heart rate updates come often during activity; only re-evaluate slots that
+  // contain {hr} and redraw if the displayed value actually changed
+  if (event != HealthEventHeartRateUpdate || s_hr_slot_mask == 0) {
+    return;
+  }
+
+  bool changed = false;
+  if (s_hr_slot_mask & (1 << 0))
+    changed |=
+        update_widget_slot(globalSettings.widgetUpperSecondary, widgetTextUS);
+  if (s_hr_slot_mask & (1 << 1))
+    changed |=
+        update_widget_slot(globalSettings.widgetUpperPrimary, widgetTextUP);
+  if (s_hr_slot_mask & (1 << 2))
+    changed |=
+        update_widget_slot(globalSettings.widgetLowerPrimary, widgetTextLP);
+  if (s_hr_slot_mask & (1 << 3))
+    changed |=
+        update_widget_slot(globalSettings.widgetLowerSecondary, widgetTextLS);
+
+  if (changed) {
     layer_mark_dirty(infoLayer);
   }
 }
@@ -463,6 +550,7 @@ static void schedule_next_update_request(uint32_t delay_ms) {
 }
 
 static void bluetooth_handler(bool connected) {
+  s_last_status_state = StatusBar_get_state();
   StatusBar_redraw();
 
   // requests are skipped while disconnected, so catch up on reconnect if the
@@ -480,6 +568,13 @@ static void update_request_timer_callback(void *data) {
   // and pull the next attempt forward without us clobbering it afterward.
   schedule_next_update_request(UPDATE_REQUEST_INTERVAL_MS);
   messaging_request_update();
+}
+
+static void on_request_sent(void) {
+  // The phone received our heartbeat (it may skip replying if nothing changed),
+  // so record the timestamp and reset retry backoff.
+  s_retry_delay_ms = UPDATE_REQUEST_RETRY_MS;
+  record_update_time();
 }
 
 static void on_request_failed(void) {
@@ -502,8 +597,14 @@ static void init() {
   // init solar stuff
   solarUtils_init();
 
+  // restore last successful phone update timestamp so brief watchface reloads
+  // (e.g. dismissing notifications) don't trigger redundant BT + GPS fetches
+  if (persist_exists(LAST_UPDATE_TIME_PERSIST_KEY)) {
+    s_last_update_time = (time_t)persist_read_int(LAST_UPDATE_TIME_PERSIST_KEY);
+  }
+
   // init the messaging thing
-  messaging_init(onSettingsChanged, on_request_failed);
+  messaging_init(onSettingsChanged, on_request_sent, on_request_failed);
 
   // Create main Window element and assign to pointer
   mainWindow = window_create();
@@ -518,14 +619,24 @@ static void init() {
   // Register with TickTimerService
   tick_timer_service_subscribe(MINUTE_UNIT, tick_handler);
 
-#if defined(PBL_HEALTH)
-  health_service_events_subscribe(health_handler, NULL);
-#endif
+  // Only subscribe to health events if a widget actually displays {hr}
+  update_hr_subscription();
 
   bluetooth_connection_service_subscribe(bluetooth_handler);
 
-  // Schedule initial update request with short delay to give PKJS time to start
-  schedule_next_update_request(UPDATE_REQUEST_INITIAL_DELAY_MS);
+  // Schedule next update request for the remaining interval (or 3s if stale)
+  time_t now = time(NULL);
+  time_t interval_s = UPDATE_REQUEST_INTERVAL_MS / 1000;
+  uint32_t initial_delay_ms = UPDATE_REQUEST_INITIAL_DELAY_MS;
+  if (s_last_update_time > 0 && now >= s_last_update_time &&
+      (now - s_last_update_time) < interval_s) {
+    uint32_t remaining_ms =
+        (uint32_t)(interval_s - (now - s_last_update_time)) * 1000;
+    if (remaining_ms > initial_delay_ms) {
+      initial_delay_ms = remaining_ms;
+    }
+  }
+  schedule_next_update_request(initial_delay_ms);
 }
 
 static void deinit() {
@@ -533,7 +644,10 @@ static void deinit() {
     app_timer_cancel(s_update_request_timer);
   }
 #if defined(PBL_HEALTH)
-  health_service_events_unsubscribe();
+  if (s_health_subscribed) {
+    health_service_events_unsubscribe();
+    s_health_subscribed = false;
+  }
 #endif
   bluetooth_connection_service_unsubscribe();
   window_destroy(mainWindow);

@@ -171,32 +171,39 @@ static GColor ring_color_at_noon(ColorTheme *theme, int ringWidth) {
   return noonIsDay ? theme->ringDayColor : theme->ringNightColor;
 }
 
-void StatusBar_draw(GContext *ctx, GRect bounds) {
+int StatusBar_get_state(void) {
   if (!globalSettings.enableStatusBar) {
-    return;
+    return 0;
   }
-
-  GBitmap *statusIcon = NULL;
 
 #if MOCK_STATUS_FOR_SCREENSHOTS
-  if (s_mock_status_state == 0) {
-    statusIcon = connectedIcon;
-  } else if (s_mock_status_state == 1) {
-    statusIcon = dndIcon;
-  } else {
-    statusIcon = disconnectedIcon;
-  }
+  return s_mock_status_state + 1;
 #else
   if (!bluetooth_connection_service_peek()) {
-    statusIcon = disconnectedIcon;
+    return 3;
   } else if (quiet_time_is_active()) {
-    statusIcon = dndIcon;
+    return 2;
   } else if (globalSettings.statusShowConnection) {
-    statusIcon = connectedIcon;
+    return 1;
   }
+  return 0;
 #endif
+}
 
-  if (statusIcon == NULL) {
+void StatusBar_draw(GContext *ctx, GRect bounds) {
+  GBitmap *statusIcon = NULL;
+
+  switch (StatusBar_get_state()) {
+  case 1:
+    statusIcon = connectedIcon;
+    break;
+  case 2:
+    statusIcon = dndIcon;
+    break;
+  case 3:
+    statusIcon = disconnectedIcon;
+    break;
+  default:
     return;
   }
 

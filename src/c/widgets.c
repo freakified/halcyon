@@ -126,10 +126,10 @@ void widget_get_text(const char *format_string, char *buf, int buf_len) {
   }
   struct tm *t = getCurrentTime();
 #if defined(PBL_HEALTH)
-  // Cache day-window times so multiple health-related tokens in the same
-  // format string don't recompute them.
-  time_t today_start = time_start_of_today();
-  time_t now = time(NULL);
+  // Lazily compute day-window times only if a health token is encountered.
+  bool have_health_window = false;
+  time_t today_start = 0;
+  time_t now = 0;
 #endif
 
   while (format_string[in_idx] != '\0' && out_idx < buf_len - 1) {
@@ -202,6 +202,11 @@ void widget_get_text(const char *format_string, char *buf, int buf_len) {
           matched = true;
         } else if (strncmp(token, "steps", token_len) == 0 && token_len == 5) {
 #if defined(PBL_HEALTH)
+          if (!have_health_window) {
+            today_start = time_start_of_today();
+            now = time(NULL);
+            have_health_window = true;
+          }
           HealthServiceAccessibilityMask mask =
               health_service_metric_accessible(HealthMetricStepCount,
                                                today_start, now);
@@ -217,6 +222,11 @@ void widget_get_text(const char *format_string, char *buf, int buf_len) {
           matched = true;
         } else if (strncmp(token, "dist", token_len) == 0 && token_len == 4) {
 #if defined(PBL_HEALTH)
+          if (!have_health_window) {
+            today_start = time_start_of_today();
+            now = time(NULL);
+            have_health_window = true;
+          }
           HealthServiceAccessibilityMask mask =
               health_service_metric_accessible(HealthMetricWalkedDistanceMeters,
                                                today_start, now);

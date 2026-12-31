@@ -6,6 +6,9 @@
 
 Settings globalSettings;
 
+static ColorTheme s_current_theme;
+static bool s_theme_initialized = false;
+
 static void populateStoredSettingsExtra(StoredSettingsExtra *storedSettingsExtra) {
   strncpy(storedSettingsExtra->altCityLabel, globalSettings.altCityLabel,
           ALT_CITY_LABEL_LEN);
@@ -143,18 +146,44 @@ void Settings_loadFromStorage() {
 
 void Settings_saveToStorage() {
   Settings_updateDynamicSettings();
+
   StoredSettings storedSettings;
   memcpy(&storedSettings, &globalSettings, sizeof(StoredSettings));
-  persist_write_data(SETTINGS_PERSIST_KEY, &storedSettings,
-                     sizeof(StoredSettings));
+  bool write_main = true;
+  if (persist_exists(SETTINGS_PERSIST_KEY) &&
+      persist_get_size(SETTINGS_PERSIST_KEY) == (int)sizeof(StoredSettings)) {
+    StoredSettings existing;
+    persist_read_data(SETTINGS_PERSIST_KEY, &existing, sizeof(StoredSettings));
+    write_main = (memcmp(&storedSettings, &existing, sizeof(StoredSettings)) != 0);
+  }
+  if (write_main) {
+    persist_write_data(SETTINGS_PERSIST_KEY, &storedSettings,
+                       sizeof(StoredSettings));
+  }
 
   StoredSettingsExtra storedSettingsExtra;
   memset(&storedSettingsExtra, 0, sizeof(StoredSettingsExtra));
   populateStoredSettingsExtra(&storedSettingsExtra);
-  persist_write_data(SETTINGS_EXTRA_PERSIST_KEY, &storedSettingsExtra,
-                     sizeof(StoredSettingsExtra));
+  bool write_extra = true;
+  if (persist_exists(SETTINGS_EXTRA_PERSIST_KEY) &&
+      persist_get_size(SETTINGS_EXTRA_PERSIST_KEY) ==
+          (int)sizeof(StoredSettingsExtra)) {
+    StoredSettingsExtra existingExtra;
+    persist_read_data(SETTINGS_EXTRA_PERSIST_KEY, &existingExtra,
+                      sizeof(StoredSettingsExtra));
+    write_extra = (memcmp(&storedSettingsExtra, &existingExtra,
+                          sizeof(StoredSettingsExtra)) != 0);
+  }
+  if (write_extra) {
+    persist_write_data(SETTINGS_EXTRA_PERSIST_KEY, &storedSettingsExtra,
+                       sizeof(StoredSettingsExtra));
+  }
 
-  persist_write_int(SETTINGS_VERSION_PERSIST_KEY, CURRENT_SETTINGS_VERSION);
+  if (!persist_exists(SETTINGS_VERSION_PERSIST_KEY) ||
+      persist_read_int(SETTINGS_VERSION_PERSIST_KEY) !=
+          CURRENT_SETTINGS_VERSION) {
+    persist_write_int(SETTINGS_VERSION_PERSIST_KEY, CURRENT_SETTINGS_VERSION);
+  }
 }
 
 static int16_t get_local_utc_offset(void) {
@@ -182,44 +211,49 @@ void Settings_updateDynamicSettings() {
   globalSettings.localUtcOffset = get_local_utc_offset();
 }
 
-ColorTheme getCurrentColorTheme() {
-  ColorTheme theme;
-
-  // Get current time in minutes since midnight
-  struct tm *timeInfo = getCurrentTime();
-  int currentMinutes = timeInfo->tm_hour * 60 + timeInfo->tm_min;
-
+void Settings_updateTheme(int currentMinutes) {
   bool useNight = globalSettings.useNightTheme && isNightTime(currentMinutes);
 
   if (useNight) {
-    theme.timeColor = globalSettings.nightTimeColor;
-    theme.subtextPrimaryColor = globalSettings.nightSubtextPrimaryColor;
-    theme.subtextSecondaryColor = globalSettings.nightSubtextSecondaryColor;
-    theme.bgColor = globalSettings.nightBgColor;
-    theme.pipColorPrimary = globalSettings.nightPipColorPrimary;
-    theme.pipColorSecondary = globalSettings.nightPipColorSecondary;
-    theme.ringStrokeColor = globalSettings.nightRingStrokeColor;
-    theme.ringNightColor = globalSettings.nightRingNightColor;
-    theme.ringDayColor = globalSettings.nightRingDayColor;
-    theme.ringSunriseColor = globalSettings.nightRingSunriseColor;
-    theme.ringSunsetColor = globalSettings.nightRingSunsetColor;
-    theme.sunStrokeColor = globalSettings.nightSunStrokeColor;
-    theme.sunFillColor = globalSettings.nightSunFillColor;
+    s_current_theme.timeColor = globalSettings.nightTimeColor;
+    s_current_theme.subtextPrimaryColor =
+        globalSettings.nightSubtextPrimaryColor;
+    s_current_theme.subtextSecondaryColor =
+        globalSettings.nightSubtextSecondaryColor;
+    s_current_theme.bgColor = globalSettings.nightBgColor;
+    s_current_theme.pipColorPrimary = globalSettings.nightPipColorPrimary;
+    s_current_theme.pipColorSecondary = globalSettings.nightPipColorSecondary;
+    s_current_theme.ringStrokeColor = globalSettings.nightRingStrokeColor;
+    s_current_theme.ringNightColor = globalSettings.nightRingNightColor;
+    s_current_theme.ringDayColor = globalSettings.nightRingDayColor;
+    s_current_theme.ringSunriseColor = globalSettings.nightRingSunriseColor;
+    s_current_theme.ringSunsetColor = globalSettings.nightRingSunsetColor;
+    s_current_theme.sunStrokeColor = globalSettings.nightSunStrokeColor;
+    s_current_theme.sunFillColor = globalSettings.nightSunFillColor;
   } else {
-    theme.timeColor = globalSettings.timeColor;
-    theme.subtextPrimaryColor = globalSettings.subtextPrimaryColor;
-    theme.subtextSecondaryColor = globalSettings.subtextSecondaryColor;
-    theme.bgColor = globalSettings.bgColor;
-    theme.pipColorPrimary = globalSettings.pipColorPrimary;
-    theme.pipColorSecondary = globalSettings.pipColorSecondary;
-    theme.ringStrokeColor = globalSettings.ringStrokeColor;
-    theme.ringNightColor = globalSettings.ringNightColor;
-    theme.ringDayColor = globalSettings.ringDayColor;
-    theme.ringSunriseColor = globalSettings.ringSunriseColor;
-    theme.ringSunsetColor = globalSettings.ringSunsetColor;
-    theme.sunStrokeColor = globalSettings.sunStrokeColor;
-    theme.sunFillColor = globalSettings.sunFillColor;
+    s_current_theme.timeColor = globalSettings.timeColor;
+    s_current_theme.subtextPrimaryColor = globalSettings.subtextPrimaryColor;
+    s_current_theme.subtextSecondaryColor =
+        globalSettings.subtextSecondaryColor;
+    s_current_theme.bgColor = globalSettings.bgColor;
+    s_current_theme.pipColorPrimary = globalSettings.pipColorPrimary;
+    s_current_theme.pipColorSecondary = globalSettings.pipColorSecondary;
+    s_current_theme.ringStrokeColor = globalSettings.ringStrokeColor;
+    s_current_theme.ringNightColor = globalSettings.ringNightColor;
+    s_current_theme.ringDayColor = globalSettings.ringDayColor;
+    s_current_theme.ringSunriseColor = globalSettings.ringSunriseColor;
+    s_current_theme.ringSunsetColor = globalSettings.ringSunsetColor;
+    s_current_theme.sunStrokeColor = globalSettings.sunStrokeColor;
+    s_current_theme.sunFillColor = globalSettings.sunFillColor;
   }
 
-  return theme;
+  s_theme_initialized = true;
+}
+
+ColorTheme getCurrentColorTheme() {
+  if (!s_theme_initialized) {
+    struct tm *timeInfo = getCurrentTime();
+    Settings_updateTheme(timeInfo->tm_hour * 60 + timeInfo->tm_min);
+  }
+  return s_current_theme;
 }

@@ -236,6 +236,7 @@ typedef char StoredSettingsExtra_must_fit_in_persist_data
 extern Settings globalSettings;
 
 ColorTheme getCurrentColorTheme();
+void Settings_updateTheme(int currentMinutes);
 
 void Settings_init();
 void Settings_deinit();

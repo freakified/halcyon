@@ -63,6 +63,16 @@ void draw_center_layer(Layer *layer, GContext *ctx) {
   }
 }
 
+GPoint drawUtils_get_sun_position(GRect bounds, int hour, int minute) {
+  // Shift time by 12 hours so that it starts at the bottom
+  int shiftedMinute = ((hour + 12) % 24) * 60 + minute;
+  GRect sunBoundingRect =
+      GRect(bounds.origin.x + SUN_INSET, bounds.origin.y + SUN_INSET,
+            bounds.size.w - SUN_INSET * 2, bounds.size.h - SUN_INSET * 2);
+  int angle = (int)(((int32_t)shiftedMinute * TRIG_MAX_ANGLE) / 1440);
+  return gpoint_from_polar(sunBoundingRect, GOvalScaleModeFitCircle, angle);
+}
+
 void draw_ring_layer(Layer *layer, GContext *ctx) {
   currentTheme = getCurrentColorTheme();
   GRect bounds = layer_get_bounds(layer);
@@ -86,20 +96,8 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
 
   // Get time and sun position
   struct tm *timeInfo = getCurrentTime();
-  int hour = timeInfo->tm_hour;
-  int minute = timeInfo->tm_min;
-
-  // Shift time by 12 hours so that it starts at the bottom
-  int shiftedHour = (hour + hourShift) % 24;
-  float progress = ((shiftedHour % 24) + (minute / 60.0f)) / 24.0f;
-
-  // Calculate sun position using polar coordinates (using original bounds)
-  GRect sunBoundingRect =
-      GRect(bounds.origin.x + SUN_INSET, bounds.origin.y + SUN_INSET,
-            bounds.size.w - SUN_INSET * 2, bounds.size.h - SUN_INSET * 2);
-  int angle = (int)(TRIG_MAX_ANGLE * progress);
   GPoint sunPos =
-      gpoint_from_polar(sunBoundingRect, GOvalScaleModeFitCircle, angle);
+      drawUtils_get_sun_position(bounds, timeInfo->tm_hour, timeInfo->tm_min);
 
   // Apply the same 12-hour shift to the sunrise and sunset times
   int shiftedSunriseMinute =
@@ -107,9 +105,11 @@ void draw_ring_layer(Layer *layer, GContext *ctx) {
   int shiftedSunsetMinute =
       (currentSolarInfo.sunsetMinute + hourShift * 60) % (24 * 60);
 
-  // Calculate sunrise and sunset positions using polar coordinates
-  int dayStartAngle = (int)((shiftedSunriseMinute / 1440.0f) * TRIG_MAX_ANGLE);
-  int dayEndAngle = (int)((shiftedSunsetMinute / 1440.0f) * TRIG_MAX_ANGLE);
+  // Calculate sunrise and sunset positions using integer trig units
+  int dayStartAngle =
+      (int)(((int32_t)shiftedSunriseMinute * TRIG_MAX_ANGLE) / 1440);
+  int dayEndAngle =
+      (int)(((int32_t)shiftedSunsetMinute * TRIG_MAX_ANGLE) / 1440);
 
   // Draw the night area as the whole ring, then the day on top of it
   graphics_context_set_fill_color(ctx, currentTheme.ringNightColor);
