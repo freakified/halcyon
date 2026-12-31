@@ -314,7 +314,7 @@ function resolveIsImperial(settings) {
   return Plugins.getPreferredTempUnit() === 'imperial';
 }
 
-function sendDataToWatch(onSuccess, onError) {
+function sendDataToWatch(onSuccess, onError, forcePluginSlots) {
   var settings = cachedSettings;
   if (!settings) {
     console.log('No settings cached yet, using defaults');
@@ -341,6 +341,11 @@ function sendDataToWatch(onSuccess, onError) {
       fmt = defaultWidgets[key];
     }
     if (fmt !== undefined && fmt !== null) {
+      // Avoid overwriting persisted watch text with "--" while a plugin
+      // subscription is still waiting for its initial onData on startup.
+      if (!forcePluginSlots && Plugins.hasPendingSources(fmt)) {
+        return;
+      }
       // Apply JS tokens; C tokens pass through untouched
       var processed = applyJsTokens(fmt, weather, cachedSolar, isImperial, use24h, lang);
       msg[key] = truncateUtf8Bytes(processed, WIDGET_TEXT_MAX_BYTES);
@@ -710,7 +715,8 @@ function applyConfigSettings(configData, onDone) {
     // Now apply Pass 1 to widget strings and send them with current weather/solar data
     sendDataToWatch(
       function () { finish(null); },
-      function (e) { finish(e || 'Failed to send widget data to watch'); }
+      function (e) { finish(e || 'Failed to send widget data to watch'); },
+      true
     );
   };
 

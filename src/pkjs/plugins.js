@@ -11,6 +11,8 @@ var CALENDAR_FULL_DAY_MIN_SECONDS = 23 * 3600 + 55 * 60; // 23h 55m
 var activeSubs = {};
 // Latest raw instance arrays keyed by "category/item" -> instance[]
 var cachedPluginInstances = {};
+// One-shot timer to refresh when the current calendar event's start time passes
+var calendarRefreshTimer = null;
 // Live Pebble preferences/units subscription and cached values
 var preferencesUnitsSub = null;
 var cachedPreferencesUnits = null;
@@ -305,6 +307,37 @@ function formatSourceProperty(key, propName, instance, use24h) {
   return base;
 }
 
+function clearCalendarRefreshTimer() {
+  if (calendarRefreshTimer) {
+    clearTimeout(calendarRefreshTimer);
+    calendarRefreshTimer = null;
+  }
+}
+
+function scheduleCalendarRefresh(instances, onUpdate) {
+  clearCalendarRefreshTimer();
+  if (!instances || instances.length === 0 || typeof onUpdate !== 'function') {
+    return;
+  }
+
+  var now = new Date();
+  var selected = selectInstance('calendar/event', instances, now);
+  if (!selected) return;
+
+  var eventDate = getCalendarEventDate(selected);
+  if (!eventDate) return;
+
+  var delayMs = eventDate.getTime() - now.getTime() + 1000;
+  if (delayMs < 1000) delayMs = 1000;
+  if (delayMs > CALENDAR_MAX_AHEAD_MS + 1000) return;
+
+  calendarRefreshTimer = setTimeout(function () {
+    calendarRefreshTimer = null;
+    scheduleCalendarRefresh(cachedPluginInstances['calendar/event'], onUpdate);
+    onUpdate();
+  }, delayMs);
+}
+
 /**
  * Reconciles active Pebble.subscribeToSource subscriptions against the current widget formats.
  * Calls onUpdate() whenever fresh plugin data arrives.
@@ -325,6 +358,9 @@ function syncSubscriptions(formatStrings, onUpdate) {
         console.log('Error unsubscribing from plugin source ' + key + ':', e);
       }
       delete activeSubs[key];
+      if (key === 'calendar/event') {
+        clearCalendarRefreshTimer();
+      }
       if (!next) {
         delete cachedPluginInstances[key];
       }
@@ -350,31 +386,63 @@ function syncSubscriptions(formatStrings, onUpdate) {
     }
     console.log('Subscribing to plugin source ' + key + ' (' + subProps.join(', ') + ')');
 
+    var subEntry = {
+      handle: null,
+      properties: req.properties.slice(),
+      settled: false
+    };
+    activeSubs[key] = subEntry;
+
     try {
-      var handle = Pebble.subscribeToSource({
+      subEntry.handle = Pebble.subscribeToSource({
         category: req.category,
         item: req.item,
         properties: subProps,
         onData: function (envelope) {
+          if (activeSubs[key] !== subEntry) return;
+          subEntry.settled = true;
           var instances = envelope && Array.isArray(envelope.instances) ? envelope.instances : [];
           cachedPluginInstances[key] = instances;
+          if (key === 'calendar/event') {
+            scheduleCalendarRefresh(instances, onUpdate);
+          }
           if (typeof onUpdate === 'function') {
             onUpdate();
           }
         },
         onError: function (err) {
+          if (activeSubs[key] !== subEntry) return;
+          subEntry.settled = true;
           console.log('Plugin source error (' + key + '):', JSON.stringify(err));
+          if (typeof onUpdate === 'function') {
+            onUpdate();
+          }
         }
       });
-
-      activeSubs[key] = {
-        handle: handle,
-        properties: req.properties.slice()
-      };
     } catch (e) {
+      delete activeSubs[key];
       console.log('Failed to subscribe to plugin source ' + key + ':', e);
     }
   });
+}
+
+/**
+ * Returns true if formatStr references any actively subscribed plugin source
+ * that has not yet delivered its initial onData/onError callback.
+ */
+function hasPendingSources(formatStr) {
+  if (typeof formatStr !== 'string' || formatStr.indexOf('{p:') === -1) {
+    return false;
+  }
+  PLUGIN_TOKEN_RE.lastIndex = 0;
+  var match;
+  while ((match = PLUGIN_TOKEN_RE.exec(formatStr)) !== null) {
+    var key = match[1] + '/' + match[2];
+    if (activeSubs[key] && !activeSubs[key].settled) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -405,6 +473,7 @@ function substituteTokens(formatStr, use24h) {
 
 module.exports = {
   syncSubscriptions: syncSubscriptions,
+  hasPendingSources: hasPendingSources,
   substituteTokens: substituteTokens,
   enumeratePlugins: enumeratePlugins,
   subscribePreferencesUnits: subscribePreferencesUnits,
