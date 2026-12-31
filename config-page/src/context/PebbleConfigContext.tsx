@@ -36,6 +36,8 @@ interface ConfigContextType {
   preferredTempUnit: PreferredTempUnit;
   solar: SolarInfo | null;
   is24h: boolean;
+  donationDismissed: boolean;
+  dismissDonation: () => void;
   updateSetting: (key: string, value: unknown) => void;
   updateSettings: (partial: Record<string, unknown>) => void;
   isHydrating: boolean;
@@ -51,7 +53,24 @@ interface WatchInfoContextType {
 
 const LIVE_SYNC_DEBOUNCE_MS = 200;
 const PERMISSION_POLL_INTERVAL_MS = 1500;
+const DONATION_DISMISSED_STORAGE_KEY = 'halcyon-donation-dismissed';
 const IS_DEV = import.meta.env.DEV;
+
+const loadLocalDonationDismissed = (): boolean => {
+  try {
+    return localStorage.getItem(DONATION_DISMISSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
+const saveLocalDonationDismissed = () => {
+  try {
+    localStorage.setItem(DONATION_DISMISSED_STORAGE_KEY, 'true');
+  } catch {
+    // Ignore storage failures; PKJS persists this state on real devices.
+  }
+};
 
 const recordsEqual = (a: Record<string, string>, b: Record<string, string>): boolean => {
   const keysA = Object.keys(a);
@@ -205,6 +224,7 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [is24h, setIs24h] = useState<boolean>(() =>
     isDevWithoutBridge ? parseDevIs24h() : false
   );
+  const [donationDismissed, setDonationDismissed] = useState<boolean>(loadLocalDonationDismissed);
 
   const [settings, setSettings] = useState<Settings>(() => {
     const initialCapabilities = evaluateCapabilities(parseWatchInfo());
@@ -276,6 +296,7 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
       );
       setSolar(parseSolarInfo(state.solar));
       setIs24h(Boolean(state.is24h));
+      setDonationDismissed((prev) => prev || Boolean(state.donationDismissed));
       setSettings(applyThemeSelections(merged, resolvedCapabilities));
       setConnectionError(null);
       setIsHydrating(false);
@@ -407,6 +428,16 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   };
 
+  const dismissDonation = useCallback(() => {
+    setDonationDismissed(true);
+    saveLocalDonationDismissed();
+    if (isPebbleBridgeAvailable()) {
+      void sendToPkjs<PkjsAckResponse>({ type: 'dismissDonation' }).catch((err) => {
+        console.warn('Failed to persist donation dismissal to PKJS:', err);
+      });
+    }
+  }, []);
+
   const retryConnection = useCallback(() => {
     setIsRetrying(true);
     void (async () => {
@@ -439,6 +470,8 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
           preferredTempUnit,
           solar,
           is24h,
+          donationDismissed,
+          dismissDonation,
           updateSetting,
           updateSettings,
           isHydrating,

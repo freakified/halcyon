@@ -1,4 +1,7 @@
-export const copyToClipboard = async (text: string): Promise<boolean> => {
+export const copyToClipboard = async (
+    text: string,
+    container?: HTMLElement | null,
+): Promise<boolean> => {
     // 1. Try modern async clipboard API
     if (navigator.clipboard && navigator.clipboard.writeText) {
         try {
@@ -14,15 +17,25 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
         try {
             const textArea = document.createElement("textarea");
             textArea.value = text;
+            textArea.setAttribute("aria-hidden", "true");
 
-            // Avoid scrolling to bottom
+            // Avoid scrolling to bottom or iOS auto-zoom
             textArea.style.position = "fixed";
             textArea.style.top = "0";
             textArea.style.left = "0";
             textArea.style.opacity = "0";
             textArea.style.pointerEvents = "none";
+            textArea.style.fontSize = "16px";
 
-            document.body.appendChild(textArea);
+            // Mount inside any active modal/dialog so focus traps (e.g. React Aria FocusScope)
+            // do not steal focus away from the temporary textarea before execCommand('copy').
+            const mountTarget =
+                container ??
+                document.activeElement?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]') ??
+                document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]') ??
+                document.body;
+
+            mountTarget.appendChild(textArea);
 
             // iOS Safari requires focus before selection
             textArea.focus();
@@ -36,7 +49,7 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
             }
 
             const successful = document.execCommand('copy');
-            document.body.removeChild(textArea);
+            mountTarget.removeChild(textArea);
             resolve(successful);
         } catch (err) {
             console.warn('execCommand fallback failed:', err);

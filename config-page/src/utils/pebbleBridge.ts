@@ -53,6 +53,7 @@ export interface PkjsStateResponse {
   preferredTempUnit?: 'metric' | 'imperial' | null;
   solar?: SolarInfo | null;
   is24h?: boolean;
+  donationDismissed?: boolean;
   error?: string;
 }
 

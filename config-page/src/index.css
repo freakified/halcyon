@@ -21,8 +21,6 @@
   --border-focus: rgba(255, 71, 0, 0.2);
 
   --banner-warning-bg: #fff3dc;
-  --badge-active-bg: rgba(255, 85, 0, 0.12);
-  --badge-active-text: #c93b00;
 
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
@@ -46,8 +44,6 @@
     --border-focus: rgba(255, 71, 0, 0.4);
 
     --banner-warning-bg: #332615;
-    --badge-active-bg: rgba(255, 85, 0, 0.2);
-    --badge-active-text: #ff8547;
 
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
@@ -278,13 +274,13 @@ button {
 }
 
 .halite-section-badge {
-  font-size: 0.72rem;
+  font-size: 0.85rem;
   font-weight: 700;
-  text-transform: uppercase;
-  color: var(--badge-active-text);
-  background-color: var(--badge-active-bg);
+  color: var(--halite-orange);
+  background-color: transparent;
+  border: 1px solid var(--halite-orange);
+  border-radius: 0;
   padding: 0.15rem 0.55rem;
-  border-radius: 999px;
   white-space: nowrap;
 }
 
@@ -416,6 +412,66 @@ button {
 .halite-donation-dismiss:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--border-focus);
+}
+
+.halite-donation-modal-text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.halite-donation-url-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.halite-donation-url-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 10px;
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.halite-donation-url-input:focus {
+  outline: none;
+  border-color: var(--halite-orange);
+  box-shadow: 0 0 0 3px var(--border-focus);
+}
+
+.halite-donation-copy-button {
+  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
+  border-radius: 10px;
+}
+
+.halite-donation-modal-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.halite-donation-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.halite-donation-done-button {
+  width: 100%;
+  min-height: 40px;
+  justify-content: center;
 }
 
 /* Color Trigger Components */

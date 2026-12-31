@@ -11,6 +11,7 @@ var cachedSolar = null;
 var cachedSettings = null;
 
 var TIME_FORMAT_STORAGE_KEY = 'halcyonIs24h';
+var DONATION_DISMISSED_STORAGE_KEY = 'halcyonDonationDismissed';
 var ALT_LABEL_MAX_LENGTH = 6;
 
 // Settings only used by the phone; never sent to the watch.
@@ -32,6 +33,20 @@ function restoreIs24h() {
 function saveIs24h(is24h) {
   try {
     localStorage.setItem(TIME_FORMAT_STORAGE_KEY, is24h ? 'true' : 'false');
+  } catch (e) { }
+}
+
+function getDonationDismissed() {
+  try {
+    return localStorage.getItem(DONATION_DISMISSED_STORAGE_KEY) === 'true';
+  } catch (e) {
+    return false;
+  }
+}
+
+function saveDonationDismissed() {
+  try {
+    localStorage.setItem(DONATION_DISMISSED_STORAGE_KEY, 'true');
   } catch (e) { }
 }
 
@@ -778,7 +793,8 @@ Pebble.addEventListener('configmessage', function (e) {
         appPermissions: results[1],
         preferredTempUnit: Plugins.getPreferredTempUnit(),
         solar: getPersistedSolar(),
-        is24h: cachedIs24h
+        is24h: cachedIs24h,
+        donationDismissed: getDonationDismissed()
       });
     });
     return;
@@ -807,6 +823,12 @@ Pebble.addEventListener('configmessage', function (e) {
         e.respond({ ok: true });
       }
     });
+    return;
+  }
+
+  if (msg.type === 'dismissDonation') {
+    saveDonationDismissed();
+    e.respond({ ok: true });
     return;
   }
 
