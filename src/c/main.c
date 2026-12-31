@@ -572,9 +572,13 @@ static void update_request_timer_callback(void *data) {
 
 static void on_request_sent(void) {
   // The phone received our heartbeat (it may skip replying if nothing changed),
-  // so record the timestamp and reset retry backoff.
+  // so reset retry backoff. Only advance s_last_update_time once we've actually
+  // received data at least once, so first-run permission failures don't lock
+  // out reloads for 30 minutes.
   s_retry_delay_ms = UPDATE_REQUEST_RETRY_MS;
-  record_update_time();
+  if (s_last_update_time > 0) {
+    record_update_time();
+  }
 }
 
 static void on_request_failed(void) {

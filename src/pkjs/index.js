@@ -417,9 +417,12 @@ function sendDataToWatch(onSuccess, onError, forcePluginSlots, forceSend) {
 // JS timers can be killed by the phone suspending PKJS, so we still rely on
 // the watch's heartbeat as the ultimate floor — backoff is best-effort.
 var RETRY_DELAYS_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+var PERM_CHECK_DELAYS_MS = [5 * 1000, 10 * 1000, 20 * 1000, 45 * 1000];
 var SOLAR_CACHE_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 var retryAttempt = 0;
 var retryTimer = null;
+var permCheckTimer = null;
+var permCheckStep = 0;
 var locationFetchInFlight = false;
 
 function isSolarFresh(solar) {
@@ -444,12 +447,64 @@ function scheduleRetry(reason) {
   }, delay);
 }
 
+function clearPermissionWatch() {
+  if (permCheckTimer) {
+    clearTimeout(permCheckTimer);
+    permCheckTimer = null;
+  }
+  permCheckStep = 0;
+}
+
+// When a fetch fails because a permission hasn't been granted yet, run a few
+// stepped local permission queries instead of re-calling GPS/XHR (which could
+// re-trigger prompts) or waiting minutes on backoff.
+function handleFailureOrWatchPermission(permName, reason) {
+  Plugins.queryPermission(permName).then(function (state) {
+    if (state === 'granted') {
+      scheduleRetry(reason);
+      return;
+    }
+    if (state === 'unknown') {
+      scheduleRetry(reason);
+      return;
+    }
+
+    clearPermissionWatch();
+    console.log('Permission ' + permName + ' is ' + state + '; watching for grant');
+
+    function pollNext() {
+      if (permCheckStep >= PERM_CHECK_DELAYS_MS.length) {
+        clearPermissionWatch();
+        console.log('Stopped watching permission ' + permName + '; waiting for next REQUEST_UPDATE');
+        return;
+      }
+      var delay = PERM_CHECK_DELAYS_MS[permCheckStep++];
+      permCheckTimer = setTimeout(function () {
+        permCheckTimer = null;
+        Plugins.queryPermission(permName).then(function (nextState) {
+          if (nextState === 'granted') {
+            console.log('Permission ' + permName + ' granted; refreshing immediately');
+            clearPermissionWatch();
+            resetBackoff();
+            getLocation(true);
+          } else {
+            pollNext();
+          }
+        });
+      }, delay);
+    }
+
+    pollNext();
+  });
+}
+
 function resetBackoff() {
   if (retryTimer) {
     clearTimeout(retryTimer);
     retryTimer = null;
   }
   retryAttempt = 0;
+  clearPermissionWatch();
 }
 
 function locationError(err) {
@@ -458,7 +513,7 @@ function locationError(err) {
   // Still send what we have: alternate time zone offsets don't depend on
   // location, and must keep up with DST changes
   sendDataToWatch();
-  scheduleRetry('geolocation: ' + err.message);
+  handleFailureOrWatchPermission('Location', 'geolocation: ' + err.message);
 }
 
 function locationSuccess(pos) {
@@ -497,7 +552,7 @@ function locationSuccess(pos) {
       locationFetchInFlight = false;
       // Weather failed, still send updated solar / alt-tz data
       sendDataToWatch();
-      scheduleRetry('weather: ' + reason);
+      handleFailureOrWatchPermission('Internet/api.open-meteo.com', 'weather: ' + reason);
     }
   );
 
