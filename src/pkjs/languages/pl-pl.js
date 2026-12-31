@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "KROKI",
     "WEEK": "TYDZ",
     "DAY": "DZIEŃ",
-    "BATTERY": "BATERIA",
+    "BATTERY": "BAT",
     "HUMIDITY": "WILGOTN.",
     "DPT": "PKT ROSY",
     "RISE": "WSCHÓD",

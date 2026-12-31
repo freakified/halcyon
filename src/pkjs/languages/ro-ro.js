@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "PAȘI",
     "WEEK": "SĂPT",
     "DAY": "ZI",
-    "BATTERY": "BATERIE",
+    "BATTERY": "BAT",
     "HUMIDITY": "UMIDITATE",
     "DPT": "ROUĂ",
     "RISE": "RĂSĂRIT",

@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "歩",
     "WEEK": "週",
     "DAY": "日",
-    "BATTERY": "バッテリー",
+    "BATTERY": "電池",
     "HUMIDITY": "湿度",
     "DPT": "露点",
     "RISE": "日の出",

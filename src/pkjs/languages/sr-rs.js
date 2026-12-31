@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "KORACI",
     "WEEK": "NED",
     "DAY": "DAN",
-    "BATTERY": "BATERIJA",
+    "BATTERY": "BAT",
     "HUMIDITY": "VLAGA",
     "DPT": "ROSA",
     "RISE": "IZLAZAK",

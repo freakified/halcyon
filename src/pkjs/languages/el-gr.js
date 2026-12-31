@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "ΒΗΜΑΤΑ",
     "WEEK": "ΕΒΔ",
     "DAY": "ΗΜΕΡΑ",
-    "BATTERY": "ΜΠΑΤΑΡΙΑ",
+    "BATTERY": "ΜΠΑΤ",
     "HUMIDITY": "ΥΓΡΑΣΙΑ",
     "DPT": "Σ. ΔΡΟΣΟΥ",
     "RISE": "ΑΝΑΤΟΛΗ",

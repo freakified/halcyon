@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "CÉIMEANNA",
     "WEEK": "SCHT",
     "DAY": "LÁ",
-    "BATTERY": "CEALLRA",
+    "BATTERY": "CEALL",
     "HUMIDITY": "TAISE",
     "DPT": "DRÚCHT",
     "RISE": "ÉIRÍ",

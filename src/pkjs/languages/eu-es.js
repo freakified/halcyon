@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "URRATSAK",
     "WEEK": "AST",
     "DAY": "EGUN",
-    "BATTERY": "BATERIA",
+    "BATTERY": "BAT",
     "HUMIDITY": "HEZETASUNA",
     "DPT": "IHINTZ",
     "RISE": "EGUNSENTI",

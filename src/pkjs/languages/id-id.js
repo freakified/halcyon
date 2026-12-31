@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "LANGKAH",
     "WEEK": "MING",
     "DAY": "HARI",
-    "BATTERY": "BATERAI",
+    "BATTERY": "BAT",
     "HUMIDITY": "LEMBAP",
     "DPT": "EMBUN",
     "RISE": "TERBIT",

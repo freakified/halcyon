@@ -45,7 +45,7 @@ module.exports = {
     "STEPS": "PASSOS",
     "WEEK": "SETM",
     "DAY": "DIA",
-    "BATTERY": "BATERIA",
+    "BATTERY": "BAT",
     "HUMIDITY": "HUMITAT",
     "DPT": "ROSADA",
     "RISE": "SORTIDA",
