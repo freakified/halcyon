@@ -53,6 +53,7 @@ module.exports = {
     "RAIN": "DÉŠŤ",
     "UV": "UV",
     "BPM": "BPM",
-    "PHONE": "MOBIL"
+    "PHONE": "MOBIL",
+    "NOTIF": "OZNÁM"
   }
 };

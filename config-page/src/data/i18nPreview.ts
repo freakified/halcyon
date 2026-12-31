@@ -23,6 +23,7 @@ const RAIN_LABELS = ["RAIN", "PLUIE", "REGEN", "LLUVIA", "PIOGGIA", "REGEN", "YA
 const UV_LABELS = ["UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV", "UV"];
 const BPM_LABELS = ["BPM", "BPM", "BPM", "PPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "УД/МИН", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "BPM", "次/分", "BPM", "УД/ХВ", "BPM", "BPM", "拍/分", "BPM", "פעימות", "BPM"];
 const PHONE_LABELS = ["PHONE", "TÉL", "HANDY", "MÓVIL", "TEL", "TEL", "TEL", "MOBIL", "TEL", "ΤΗΛ", "MOBIL", "TEL", "MOBIL", "ĐT", "TEL", "MÒBIL", "MOBIL", "ТЕЛ", "TEL", "MUGIK", "PUH", "MOBIL", "TEL", "TEL", "TEL", "MOB", "FÓN", "TEL", "ТЕЛ", "手机", "HP", "ТЕЛ", "FFÔN", "MÓBIL", "スマホ", "폰", "טלפון", "PHONE"];
+const NOTIF_LABELS = ["NOTIF", "NOTIF", "BENACH", "NOTIF", "NOTIF", "MELD", "BİLD", "OZNÁM", "NOTIF", "ΕΙΔΟΠ", "NOTIS", "POWIAD", "OZNÁM", "TBÁO", "NOTIF", "NOTIF", "VARSL", "УВЕД", "TEAT", "JAKIN", "ILMOIT", "NOTIF", "PRAN", "OBVEST", "ÉRTES", "OBAV", "FÓGRA", "PAZIŅ", "OBAV", "通知", "NOTIF", "СПОВ", "HYSB", "NOTIF", "通知", "알림", "התראות", "NOTIF"];
 
 const TRANSLATIONS: Record<string, string[]> = {
   STEPS: STEPS_LABELS,
@@ -37,6 +38,7 @@ const TRANSLATIONS: Record<string, string[]> = {
   UV: UV_LABELS,
   BPM: BPM_LABELS,
   PHONE: PHONE_LABELS,
+  NOTIF: NOTIF_LABELS,
 };
 
 const SAMPLE_PLUGIN_VALUES: Record<string, string> = {

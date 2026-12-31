@@ -130,6 +130,7 @@ export const WIDGET_TOKENS: WidgetToken[] = [
   { token: '{hr}', label: 'Heart Rate', category: 'Health & Device', requires: 'HRM' },
   { token: '{batt}', label: 'Battery', category: 'Health & Device' },
   { token: '{t:PHONE}', label: 'Phone Label', category: 'Health & Device' },
+  { token: '{t:NOTIF}', label: 'Notifications Label', category: 'Health & Device' },
   { token: '{alarm}', label: 'Next Alarm Time', category: 'Health & Device', requires: 'ALARMS' },
   { token: '{temp}', label: 'Current Temp', category: 'Weather' },
   { token: '{thi}', label: 'Today\'s High Temp', category: 'Weather' },
@@ -198,7 +199,7 @@ const CURATED_PLUGIN_PRESETS: CuratedPluginPreset[] = [
     requiredProperties: ['music/track.title', 'music/track.artist'],
   },
   {
-    value: 'NOTIFS: {p:notifications/notification._count}',
+    value: '{t:NOTIF} {p:notifications/notification._count}',
     label: 'Notifications',
     category: 'Device',
     requiredProperties: ['notifications/notification.app'],
@@ -206,7 +207,7 @@ const CURATED_PLUGIN_PRESETS: CuratedPluginPreset[] = [
   {
     value: '{p:muninn/stats.daysRemaining}',
     label: 'Battery Days Left (Muninn)',
-    category: 'Device',
+    category: 'Third Party',
     requiredProperties: ['muninn/stats.daysRemaining'],
   },
 ];

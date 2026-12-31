@@ -53,6 +53,7 @@ module.exports = {
     "RAIN": "雨",
     "UV": "UV",
     "BPM": "心拍数",
-    "PHONE": "スマホ"
+    "PHONE": "スマホ",
+    "NOTIF": "通知"
   }
 };
