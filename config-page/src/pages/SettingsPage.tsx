@@ -132,8 +132,8 @@ export const SettingsPage: React.FC = () => {
         title: 'Location permission needed.',
         description: (
           <>
-            Needed for {weatherWidgetSelected ? 'weather and sunrise/sunset' : 'sunrise and sunset'}{' '}
-            times. Tap the {shieldIcon} at the top of the screen to enable it, or switch to manual
+            Needed for sunrise/sunset times and for weather.
+            Tap the shield icon ({shieldIcon}) at the top right of this screen to enable it, or switch to manual
             location.
           </>
         ),
@@ -145,8 +145,8 @@ export const SettingsPage: React.FC = () => {
         title: 'Internet access permission needed.',
         description: (
           <>
-            Tap the {shieldIcon} at the top of the screen to enable access to api.open-meteo.com in
-            order to fetch weather data, or disable weather widgets.
+            Tap the shield icon ({shieldIcon}) at the top right of this screen to enable access to api.open-meteo.com in
+            order to fetch weather data.
           </>
         ),
       });
@@ -157,8 +157,7 @@ export const SettingsPage: React.FC = () => {
         title: `${item.pluginName} permission needed.`,
         description: (
           <>
-            Needed for {formatWidgetList(item.widgetLabels)}. Tap the {shieldIcon} at the top of the
-            screen to enable it.
+            Tap the shield icon at the top right of this screen to enable access to this permission in order to use the {formatWidgetList(item.widgetLabels)} widget.
           </>
         ),
       });
