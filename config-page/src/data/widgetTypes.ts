@@ -26,6 +26,8 @@ export interface WidgetToken extends RequiresCapability {
   token: string;
   label: string;
   category: string;
+  isPlugin?: boolean;
+  hasNumericValue?: boolean;
 }
 
 export type WidgetTokenId = string;
@@ -170,7 +172,7 @@ export const containsWidgets = (
 const DISPLAYABLE_PLUGIN_SHAPES = new Set(['shortText', 'longText', 'numericValue', 'boolean']);
 const HIDDEN_PLUGIN_CATEGORIES = new Set(['watch', 'preferences']);
 const HIDDEN_PLUGIN_SOURCES = new Set(['phone/find_my_phone']);
-const PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)\}/g;
+const PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)(?::([a-zA-Z0-9_-]+))?\}/g;
 
 interface CuratedPluginPreset {
   value: string;
@@ -266,17 +268,32 @@ export const getPluginWidgetTokens = (plugins: PluginSummary[]): WidgetToken[] =
           const countToken = '{p:notifications/notification._count}';
           if (!seen.has(countToken)) {
             seen.add(countToken);
-            tokens.push({ token: countToken, label: 'Count', category: categoryLabel });
+            tokens.push({ token: countToken, label: 'Count', category: categoryLabel, isPlugin: true });
           }
         }
-        for (const [propName] of propEntries) {
+        for (const [propName, shapes] of propEntries) {
           const token = `{p:${source.category}/${item}.${propName}}`;
           if (seen.has(token)) continue;
           seen.add(token);
 
           const propLabel = humanizeSlug(propName);
           const label = multiItem ? `${humanizeSlug(item)} · ${propLabel}` : propLabel;
-          tokens.push({ token, label, category: categoryLabel });
+          const hasNumericValue = Array.isArray(shapes) && shapes.includes('numericValue');
+          tokens.push({ token, label, category: categoryLabel, isPlugin: true, hasNumericValue });
+
+          if (hasNumericValue) {
+            const valToken = `{p:${source.category}/${item}.${propName}:val}`;
+            if (!seen.has(valToken)) {
+              seen.add(valToken);
+              tokens.push({
+                token: valToken,
+                label: `${label} (No Unit)`,
+                category: categoryLabel,
+                isPlugin: true,
+                hasNumericValue: true,
+              });
+            }
+          }
         }
       }
     }

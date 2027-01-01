@@ -170,6 +170,122 @@ const parseDevIs24h = (): boolean => {
   return raw === '1' || raw === 'true';
 };
 
+// Dev-only mock plugins for browser testing when PKJS/Pebble bridge is absent.
+// Enabled by default in dev mode; disable with ?plugins=0 or ?plugins=none.
+const DEV_MOCK_PLUGINS: PluginSummary[] = [
+  {
+    uuid: 'dev-weather',
+    name: 'Weather',
+    sources: [
+      {
+        category: 'weather',
+        items: ['location'],
+        properties: {
+          name: ['shortText'],
+          temperature: ['numericValue', 'shortText'],
+          feels_like: ['numericValue', 'shortText'],
+          condition: ['shortText'],
+          daily_high: ['numericValue', 'shortText'],
+          daily_low: ['numericValue', 'shortText'],
+          humidity: ['numericValue', 'shortText'],
+          precipitation: ['numericValue', 'shortText'],
+          wind_speed: ['numericValue', 'shortText'],
+          wind_direction: ['numericValue'],
+          uv_index: ['numericValue', 'shortText'],
+        },
+        callerPermissions: [{ name: 'Weather' }],
+      },
+    ],
+  },
+  {
+    uuid: 'dev-phone',
+    name: 'Phone',
+    sources: [
+      {
+        category: 'phone',
+        items: ['phone_state'],
+        properties: {
+          battery_level: ['numericValue', 'shortText'],
+        },
+      },
+    ],
+  },
+  {
+    uuid: 'dev-calendar',
+    name: 'Calendar',
+    sources: [
+      {
+        category: 'calendar',
+        items: ['event'],
+        properties: {
+          name: ['shortText'],
+          starts_at: ['shortText', 'timestamp'],
+          ends_at: ['shortText', 'timestamp'],
+        },
+        callerPermissions: [{ name: 'Calendar' }],
+      },
+    ],
+  },
+  {
+    uuid: 'dev-music',
+    name: 'Music',
+    sources: [
+      {
+        category: 'music',
+        items: ['track'],
+        properties: {
+          title: ['shortText'],
+          artist: ['shortText'],
+        },
+      },
+    ],
+  },
+  {
+    uuid: 'dev-notifications',
+    name: 'Notifications',
+    sources: [
+      {
+        category: 'notifications',
+        items: ['notification'],
+        properties: {
+          app: ['shortText'],
+          title: ['shortText'],
+        },
+        callerPermissions: [{ name: 'Notifications' }],
+      },
+    ],
+  },
+];
+
+const parseDevPlugins = (): PluginSummary[] => {
+  if (!IS_DEV) return [];
+  const raw = new URLSearchParams(window.location.search).get('plugins');
+  if (raw === '0' || raw === 'false' || raw === 'none') return [];
+  return DEV_MOCK_PLUGINS;
+};
+
+// Dev-only plugin permissions override, e.g. ?pluginPermissions=denied or ?pluginPermissions=weather,calendar
+const parseDevPluginPermissions = (): Record<string, string> => {
+  if (!IS_DEV) return {};
+  const defaults: Record<string, string> = {
+    Weather: 'granted',
+    Calendar: 'granted',
+    Notifications: 'granted',
+  };
+  const raw = new URLSearchParams(window.location.search).get('pluginPermissions');
+  if (!raw) return defaults;
+  const tokens = raw.toLowerCase().split(',').map((s) => s.trim());
+  if (tokens.includes('all') || tokens.includes('denied') || tokens.includes('0') || tokens.includes('false')) {
+    return { Weather: 'denied', Calendar: 'denied', Notifications: 'denied' };
+  }
+  for (const perm of Object.keys(defaults)) {
+    if (tokens.includes(perm.toLowerCase())) {
+      defaults[perm] = 'denied';
+    }
+  }
+  return defaults;
+};
+
 const parseSolarInfo = (value: unknown): SolarInfo | null => {
   if (!value || typeof value !== 'object') return null;
   const candidate = value as { sunriseMinute?: unknown; sunsetMinute?: unknown };
@@ -212,8 +328,12 @@ export const PebbleConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [isHydrating, setIsHydrating] = useState<boolean>(() => !isDevWithoutBridge);
   const [connectionError, setConnectionError] = useState<ConnectionError>(null);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [plugins, setPlugins] = useState<PluginSummary[]>([]);
-  const [pluginPermissions, setPluginPermissions] = useState<Record<string, string>>({});
+  const [plugins, setPlugins] = useState<PluginSummary[]>(() =>
+    isDevWithoutBridge ? parseDevPlugins() : []
+  );
+  const [pluginPermissions, setPluginPermissions] = useState<Record<string, string>>(() =>
+    isDevWithoutBridge ? parseDevPluginPermissions() : {}
+  );
   const [appPermissions, setAppPermissions] = useState<Record<string, string>>(() =>
     isDevWithoutBridge ? parseDevAppPermissions() : {}
   );

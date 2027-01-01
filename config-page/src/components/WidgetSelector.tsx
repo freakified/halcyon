@@ -80,7 +80,21 @@ const CustomWidgetModal: React.FC<CustomWidgetModalProps> = ({
 }) => {
     const inputRef = React.useRef<HTMLInputElement>(null);
     const inputId = React.useId();
-    const tokenGroups = React.useMemo(() => groupTokens(tokens), [tokens]);
+    const { builtInTokenGroups, pluginTokenGroups } = React.useMemo(() => {
+        const builtIn: WidgetToken[] = [];
+        const plugin: WidgetToken[] = [];
+        tokens.forEach((token) => {
+            if (token.isPlugin) {
+                plugin.push(token);
+            } else {
+                builtIn.push(token);
+            }
+        });
+        return {
+            builtInTokenGroups: groupTokens(builtIn),
+            pluginTokenGroups: groupTokens(plugin),
+        };
+    }, [tokens]);
 
     React.useEffect(() => {
         if (isOpen) {
@@ -110,6 +124,8 @@ const CustomWidgetModal: React.FC<CustomWidgetModalProps> = ({
         close();
     };
 
+    const pluginGroupEntries = Object.entries(pluginTokenGroups).sort(([a], [b]) => compareCategories(a, b));
+
     return (
         <ModalOverlay
             isOpen={isOpen}
@@ -128,29 +144,31 @@ const CustomWidgetModal: React.FC<CustomWidgetModalProps> = ({
                                 </Button>
                             </div>
                             <div className="widget-custom-modal-content">
-                                <div className="widget-custom-preview" aria-live="polite">
-                                    <span>Preview</span>
-                                    <strong>{preview || 'Empty'}</strong>
+                                <div className="widget-custom-sticky-top">
+                                    <div className="widget-custom-preview" aria-live="polite">
+                                        <span>Preview</span>
+                                        <strong>{preview || 'Empty'}</strong>
+                                    </div>
+                                    <label className="widget-custom-input-label" htmlFor={inputId}>Custom format</label>
+                                    <input
+                                        ref={inputRef}
+                                        id={inputId}
+                                        className="halite-input widget-custom-input"
+                                        value={value}
+                                        maxLength={MAX_WIDGET_FORMAT_LENGTH}
+                                        placeholder="Enter text or select a token..."
+                                        onChange={(event) => onChange(event.target.value)}
+                                        spellCheck={false}
+                                    />
                                 </div>
-                                <label className="widget-custom-input-label" htmlFor={inputId}>Custom format</label>
-                                <input
-                                    ref={inputRef}
-                                    id={inputId}
-                                    className="halite-input widget-custom-input"
-                                    value={value}
-                                    maxLength={MAX_WIDGET_FORMAT_LENGTH}
-                                    placeholder="Enter text or select a token..."
-                                    onChange={(event) => onChange(event.target.value)}
-                                    spellCheck={false}
-                                />
                                 <div className="widget-token-panel" aria-label={`${label} token inserter`}>
-                                    {Object.entries(tokenGroups)
+                                    {Object.entries(builtInTokenGroups)
                                         .sort(([a], [b]) => compareCategories(a, b))
-                                        .map(([category, groupTokens]) => (
+                                        .map(([category, groupItems]) => (
                                         <div className="widget-token-group" key={category}>
                                             <div className="widget-token-group-label">{category}</div>
                                             <div className="widget-token-grid">
-                                                {sortByLabel(groupTokens).map((token) => (
+                                                {sortByLabel(groupItems).map((token) => (
                                                     <button
                                                         className="widget-token-button"
                                                         key={token.token}
@@ -164,6 +182,34 @@ const CustomWidgetModal: React.FC<CustomWidgetModalProps> = ({
                                             </div>
                                         </div>
                                     ))}
+
+                                    {pluginGroupEntries.length > 0 && (
+                                        <div className="widget-token-plugin-section">
+                                            <div className="widget-token-plugin-header">
+                                                <div className="widget-token-plugin-title">Plugins</div>
+                                            </div>
+                                            {pluginGroupEntries.map(([category, groupItems]) => (
+                                                <div className="widget-token-group" key={category}>
+                                                    <div className="widget-token-group-label">
+                                                        {category.replace(/^Plugin:\s*/, '')}
+                                                    </div>
+                                                    <div className="widget-token-grid">
+                                                        {sortByLabel(groupItems).map((token) => (
+                                                            <button
+                                                                className="widget-token-button"
+                                                                key={token.token}
+                                                                type="button"
+                                                                onClick={() => insertToken(token.token)}
+                                                                title={`Insert ${token.token}`}
+                                                            >
+                                                                <span>{token.label}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="widget-custom-footer">
                                     <Button className="widget-custom-done-button" onPress={() => handleDone(close)}>

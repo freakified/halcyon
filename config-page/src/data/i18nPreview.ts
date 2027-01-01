@@ -41,15 +41,55 @@ const TRANSLATIONS: Record<string, string[]> = {
   NOTIF: NOTIF_LABELS,
 };
 
-const SAMPLE_PLUGIN_VALUES: Record<string, string> = {
-  'phone/phone_state.battery_level': '85%',
-  'calendar/event.starts_at': '10:30',
-  'calendar/event.name': 'MEETING',
-  'music/track.artist': 'ARTIST',
-  'music/track.title': 'TITLE',
-  'notifications/notification._count': '3',
-  'muninn/stats.daysRemaining': '6 DAYS',
-};
+interface SamplePluginValue {
+  formatted: string;
+  val?: string;
+  unit?: string;
+}
+
+const getSamplePluginValues = (isImperial: boolean): Record<string, SamplePluginValue> => ({
+  'phone/phone_state.battery_level': { formatted: '85%', val: '85', unit: '%' },
+  'calendar/event.starts_at': { formatted: '10:30' },
+  'calendar/event.ends_at': { formatted: '11:00' },
+  'calendar/event.name': { formatted: 'MEETING' },
+  'music/track.artist': { formatted: 'ARTIST' },
+  'music/track.title': { formatted: 'TITLE' },
+  'notifications/notification._count': { formatted: '3', val: '3' },
+  'notifications/notification.app': { formatted: 'MESSAGES' },
+  'notifications/notification.title': { formatted: 'NEW MESSAGE' },
+  'muninn/stats.daysRemaining': { formatted: '6D', val: '6', unit: 'D' },
+  'weather/location.name': { formatted: 'SEATTLE' },
+  'weather/location.temperature': {
+    formatted: isImperial ? '64°F' : '18°C',
+    val: isImperial ? '64' : '18',
+    unit: isImperial ? '°F' : '°C',
+  },
+  'weather/location.feels_like': {
+    formatted: isImperial ? '62°F' : '17°C',
+    val: isImperial ? '62' : '17',
+    unit: isImperial ? '°F' : '°C',
+  },
+  'weather/location.daily_high': {
+    formatted: isImperial ? '72°F' : '22°C',
+    val: isImperial ? '72' : '22',
+    unit: isImperial ? '°F' : '°C',
+  },
+  'weather/location.daily_low': {
+    formatted: isImperial ? '57°F' : '14°C',
+    val: isImperial ? '57' : '14',
+    unit: isImperial ? '°F' : '°C',
+  },
+  'weather/location.condition': { formatted: 'CLEAR' },
+  'weather/location.humidity': { formatted: '65%', val: '65', unit: '%' },
+  'weather/location.precipitation': { formatted: '30%', val: '30', unit: '%' },
+  'weather/location.wind_speed': {
+    formatted: isImperial ? '12 MPH' : '19 KM/H',
+    val: isImperial ? '12' : '19',
+    unit: isImperial ? 'MPH' : 'KM/H',
+  },
+  'weather/location.wind_direction': { formatted: '315°', val: '315', unit: '°' },
+  'weather/location.uv_index': { formatted: '6', val: '6', unit: '' },
+});
 // Sample weather condition (WMO code 0, "Clear") for previews. Mirrors
 // src/pkjs/languages.js WEATHER_CODES[0]. Only one condition is needed since
 // the preview never sees real weather data.
@@ -201,13 +241,18 @@ export const renderPreview = (
     return TRANSLATIONS[key] ? TRANSLATIONS[key][idx] : match;
   });
 
-  // Pebble Plugin token preview {p:category/item.property}
+  // Pebble Plugin token preview {p:category/item.property[:modifier]}
+  const samplePlugins = getSamplePluginValues(isImperial);
   out = out.replace(
-    /\{p:([a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\.([a-zA-Z0-9_-]+))\}/g,
-    (_match, fullKey: string, prop: string) => {
-      if (SAMPLE_PLUGIN_VALUES[fullKey]) {
-        return SAMPLE_PLUGIN_VALUES[fullKey];
+    /\{p:([a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\.([a-zA-Z0-9_-]+))(?::([a-zA-Z0-9_-]+))?\}/g,
+    (_match, fullKey: string, prop: string, modifier?: string) => {
+      const sample = samplePlugins[fullKey];
+      if (sample) {
+        if (modifier === 'val') return sample.val ?? sample.formatted;
+        if (modifier === 'unit') return sample.unit ?? '';
+        return sample.formatted;
       }
+      if (modifier === 'unit') return '';
       return prop.replace(/[_-]+/g, ' ').toUpperCase();
     },
   );

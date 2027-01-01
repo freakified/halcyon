@@ -3,7 +3,7 @@
 // subscribes only to referenced plugin sources, and substitutes live values
 // during Pass 1 in PKJS.
 
-var PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)\}/g;
+var PLUGIN_TOKEN_RE = /\{p:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)(?::([a-zA-Z0-9_-]+))?\}/g;
 var CALENDAR_MAX_AHEAD_MS = 24 * 3600 * 1000;
 var CALENDAR_FULL_DAY_MIN_SECONDS = 23 * 3600 + 55 * 60; // 23h 55m
 
@@ -17,8 +17,22 @@ var calendarRefreshTimer = null;
 var preferencesUnitsSub = null;
 var cachedPreferencesUnits = null;
 
-function formatPluginProperty(propValue) {
+function formatPluginProperty(propValue, modifier) {
   if (propValue === null || propValue === undefined) return '--';
+  if (modifier === 'val') {
+    if (typeof propValue === 'number') {
+      return String(Math.round(propValue * 10) / 10).toUpperCase();
+    }
+    if (propValue.numericValue && propValue.numericValue.value !== undefined && propValue.numericValue.value !== null) {
+      return String(Math.round(propValue.numericValue.value * 10) / 10).toUpperCase();
+    }
+  }
+  if (modifier === 'unit') {
+    if (propValue.numericValue && typeof propValue.numericValue.unit === 'string') {
+      return propValue.numericValue.unit.toUpperCase();
+    }
+    return '';
+  }
   if (typeof propValue === 'string' || typeof propValue === 'number') {
     return String(propValue).toUpperCase();
   }
@@ -283,7 +297,7 @@ function selectInstance(key, instances, now) {
   return instances[0];
 }
 
-function formatSourceProperty(key, propName, instance, use24h) {
+function formatSourceProperty(key, propName, instance, use24h, modifier) {
   var props = instance && instance.properties;
   if (!props || props[propName] === undefined || props[propName] === null) {
     return '--';
@@ -294,12 +308,12 @@ function formatSourceProperty(key, propName, instance, use24h) {
     if (propDate) {
       base = formatClockTime(propDate, use24h);
     } else {
-      base = formatPluginProperty(props[propName]).replace(/^0([1-9]:)/, '$1');
+      base = formatPluginProperty(props[propName], modifier).replace(/^0([1-9]:)/, '$1');
     }
   } else {
-    base = formatPluginProperty(props[propName]);
+    base = formatPluginProperty(props[propName], modifier);
   }
-  if (key === 'muninn/stats' && propName === 'daysRemaining') {
+  if (key === 'muninn/stats' && propName === 'daysRemaining' && modifier !== 'val' && modifier !== 'unit') {
     if (base !== '--' && /^[0-9.]+$/.test(base)) {
       return base + 'D';
     }
@@ -455,7 +469,7 @@ function substituteTokens(formatStr, use24h) {
   var selectedBySource = {};
 
   PLUGIN_TOKEN_RE.lastIndex = 0;
-  return formatStr.replace(PLUGIN_TOKEN_RE, function (_match, category, item, prop) {
+  return formatStr.replace(PLUGIN_TOKEN_RE, function (_match, category, item, prop, modifier) {
     var key = category + '/' + item;
     if (prop === '_count') {
       if (!Object.prototype.hasOwnProperty.call(cachedPluginInstances, key)) {
@@ -467,7 +481,7 @@ function substituteTokens(formatStr, use24h) {
     if (!Object.prototype.hasOwnProperty.call(selectedBySource, key)) {
       selectedBySource[key] = selectInstance(key, cachedPluginInstances[key], now);
     }
-    return formatSourceProperty(key, prop, selectedBySource[key], use24h);
+    return formatSourceProperty(key, prop, selectedBySource[key], use24h, modifier);
   });
 }
 
